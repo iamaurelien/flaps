@@ -1,75 +1,150 @@
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { extname, join, resolve } from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
+import { FakeProvider } from '../src/mock/FakeProvider.ts';
+import { seedFakeFlights } from '../src/mock/seed.ts';
+import { loadAirports } from '../src/server/airports.ts';
+import { createApp } from '../src/server/app.ts';
+import { sessionCookieName } from '../src/server/auth/routes.ts';
+import { AuthStore } from '../src/server/auth/store.ts';
+import { SimpleWebAuthnService } from '../src/server/auth/webauthn.ts';
+import { loadConfig } from '../src/server/config.ts';
+import { openDatabase } from '../src/server/db/sqlite.ts';
+import { FlightRepo } from '../src/server/flights/repo.ts';
+import { createLogger } from '../src/server/logger.ts';
+import { FakeLookup } from '../src/server/lookup/fake.ts';
 
-const DIST_DIR = resolve('dist/web');
-const OUT_DIR = resolve('docs/screenshots/j1');
+const OUT_DIR = resolve('docs/screenshots/j2');
+const NOW_MS = Date.parse('2026-06-15T12:00:00.000Z');
+const THEMES = ['dark', 'light'] as const;
 
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.woff2': 'font/woff2',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
-};
+async function startShotServer() {
+  const dataDir = mkdtempSync(join(tmpdir(), 'flaps-shots-'));
+  const db = openDatabase(dataDir);
+  const now = () => NOW_MS;
+  const store = new AuthStore(db, now);
+  const airports = loadAirports();
+  const repo = new FlightRepo(db, airports, now);
+  const lookup = new FakeLookup(new FakeProvider({ now: () => new Date(NOW_MS) }), airports, now);
+  await seedFakeFlights(repo, airports, new Date(NOW_MS));
 
-function startStaticServer(): Promise<{ url: string; close: () => Promise<void> }> {
-  return new Promise((resolvePromise) => {
-    const server = createServer((req, res) => {
-      const rawPath = (req.url ?? '/').split('?')[0] ?? '/';
-      const rel = rawPath === '/' ? 'index.html' : rawPath.replace(/^\/+/, '');
-      const fullPath = resolve(DIST_DIR, rel);
-      if (!fullPath.startsWith(DIST_DIR)) {
-        res.writeHead(403).end();
-        return;
-      }
-      try {
-        if (statSync(fullPath).isFile()) {
-          const type = MIME[extname(fullPath)] ?? 'application/octet-stream';
-          res.writeHead(200, { 'Content-Type': type }).end(readFileSync(fullPath));
-          return;
-        }
-      } catch {
-        // Fall through to 404.
-      }
-      res.writeHead(404).end();
-    });
+  const userId = randomUUID();
+  const credId = randomBytes(16).toString('base64url');
+  db.prepare('INSERT INTO users (id, display_name, created_at) VALUES (?, ?, ?)').run(userId, 'Pilote', NOW_MS);
+  db.prepare(
+    'INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_type, backed_up, created_at, last_used_at) VALUES (?, ?, ?, 0, ?, ?, 0, ?, NULL)',
+  ).run(credId, userId, new Uint8Array([1, 2, 3]), '[]', 'singleDevice', NOW_MS);
+  const cookieValue = store.createSession(userId, credId, 30).cookieValue;
 
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address() as AddressInfo;
-      resolvePromise({
-        url: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((r) => server.close(() => r())),
-      });
+  let appFetch: (req: Request) => Response | Promise<Response> = () => new Response('starting', { status: 503 });
+  const { server, port } = await new Promise<{ server: ReturnType<typeof serve>; port: number }>((resolvePromise) => {
+    const srv = serve({ fetch: (req) => appFetch(req), hostname: '127.0.0.1', port: 0 }, (info) => {
+      resolvePromise({ server: srv, port: info.port });
     });
   });
+  const origin = `http://localhost:${port}`;
+
+  const config = loadConfig({
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    ORIGIN: origin,
+    RP_ID: 'localhost',
+    COOKIE_SECURE: 'false',
+    DATA_DIR: dataDir,
+    STATIC_DIR: resolve('dist/web'),
+    SERVE_STATIC: 'true',
+    FLAPS_PROVIDER: 'fake',
+    LOG_LEVEL: 'error',
+  });
+  const app = createApp({
+    config,
+    logger: createLogger('error'),
+    store,
+    webauthn: new SimpleWebAuthnService({ rpId: 'localhost', rpName: 'Flaps', origin }),
+    repo,
+    airports,
+    lookup,
+    serveStatic: true,
+    now,
+  });
+  appFetch = app.fetch;
+
+  return {
+    url: origin,
+    cookieValue,
+    close: async () => {
+      await new Promise<void>((r) => server.close(() => r()));
+      store.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
 }
 
-interface ShotSpec {
+interface ShotCase {
   name: string;
-  hash: string;
-  authenticated: boolean;
+  run: (page: import('playwright').Page, baseUrl: string) => Promise<void>;
 }
 
-const SHOTS: readonly ShotSpec[] = [
-  { name: 'auth', hash: '#/flights', authenticated: false },
-  { name: 'flights', hash: '#/flights', authenticated: true },
-  { name: 'globe', hash: '#/globe', authenticated: true },
-  { name: 'passport', hash: '#/passport', authenticated: true },
-  { name: 'settings', hash: '#/settings', authenticated: true },
+const SHOTS: readonly ShotCase[] = [
+  {
+    name: 'flights-list',
+    run: async (page, baseUrl) => {
+      await page.goto(`${baseUrl}/#/flights`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.flight-list');
+    },
+  },
+  {
+    name: 'flights-empty',
+    run: async (page, baseUrl) => {
+      await page.route('**/api/flights', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: '{"upcoming":[],"past":[]}' }),
+      );
+      await page.goto(`${baseUrl}/#/flights`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.empty-state');
+    },
+  },
+  {
+    name: 'flights-add',
+    run: async (page, baseUrl) => {
+      await page.goto(`${baseUrl}/#/flights/new`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('#flightNumber');
+      await page.fill('#flightNumber', 'AF1234');
+      await page.fill('#date', '2026-06-15');
+      await page.getByRole('button', { name: 'Rechercher l’itinéraire' }).click();
+      await page.waitForSelector('.lookup-status--ok');
+      await page.fill('#departureTime', '11:00');
+      await page.fill('#arrivalTime', '13:00');
+      await page.waitForSelector('.flight-preview');
+      await page.evaluate('document.activeElement && document.activeElement.blur()');
+    },
+  },
+  {
+    name: 'flights-error',
+    run: async (page, baseUrl) => {
+      await page.route('**/api/flights', (route) =>
+        route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }),
+      );
+      await page.goto(`${baseUrl}/#/flights`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.notice-error');
+    },
+  },
 ];
 
-const THEMES = ['dark', 'light'] as const;
+async function checkOverflow(page: import('playwright').Page, width: number, label: string): Promise<void> {
+  const { scrollWidth, innerWidth } = await page.evaluate<{ scrollWidth: number; innerWidth: number }>(
+    '({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth })',
+  );
+  if (scrollWidth > innerWidth) {
+    throw new Error(`Horizontal overflow at ${width}px on ${label}: ${scrollWidth} > ${innerWidth}`);
+  }
+}
 
 async function main(): Promise<void> {
   mkdirSync(OUT_DIR, { recursive: true });
-  const server = await startStaticServer();
+  const server = await startShotServer();
   const browser = await chromium.launch({
     headless: true,
     args: ['--disable-dev-shm-usage', '--disable-gpu'],
@@ -81,8 +156,10 @@ async function main(): Promise<void> {
         viewport: { width: 375, height: 812 },
         deviceScaleFactor: 2,
         colorScheme: theme,
+        locale: 'fr-FR',
         reducedMotion: 'reduce',
       });
+      await context.addCookies([{ name: sessionCookieName(false), value: server.cookieValue, url: server.url }]);
       const externalRequests: string[] = [];
 
       for (const shot of SHOTS) {
@@ -94,61 +171,14 @@ async function main(): Promise<void> {
           }
         });
 
-        await page.route('**/api/**', async (route) => {
-          const url = new URL(route.request().url());
-          if (url.pathname === '/api/auth/status') {
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({ initialized: true, authenticated: shot.authenticated }),
-            });
-            return;
-          }
-          if (url.pathname === '/api/me' && shot.authenticated) {
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                user: { id: 'u1', displayName: 'Pilote' },
-                credentialId: 'c1',
-                provider: 'fake',
-              }),
-            });
-            return;
-          }
-          await route.fulfill({ status: 404, body: '{}' });
-        });
-
         await page.setViewportSize({ width: 375, height: 812 });
-        await page.goto(`${server.url}/${shot.hash}`, { waitUntil: 'networkidle' });
-        if (shot.authenticated) {
-          await page.waitForSelector('.tabbar');
-        } else {
-          await page.waitForSelector('.auth-wordmark');
-        }
+        await shot.run(page, server.url);
         await page.evaluate('document.fonts.ready');
-
-        const overflow375 = await page.evaluate<{ scrollWidth: number; innerWidth: number }>(
-          '({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth })',
-        );
-        if (overflow375.scrollWidth > overflow375.innerWidth) {
-          throw new Error(
-            `Horizontal overflow at 375px on ${shot.name}-${theme}: ${overflow375.scrollWidth} > ${overflow375.innerWidth}`,
-          );
-        }
-
-        const outPath = join(OUT_DIR, `${shot.name}-${theme}.png`);
-        await page.screenshot({ path: outPath, fullPage: true });
+        await checkOverflow(page, 375, `${shot.name}-${theme}`);
+        await page.screenshot({ path: join(OUT_DIR, `${shot.name}-${theme}.png`), fullPage: true });
 
         await page.setViewportSize({ width: 390, height: 844 });
-        const overflow390 = await page.evaluate<{ scrollWidth: number; innerWidth: number }>(
-          '({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth })',
-        );
-        if (overflow390.scrollWidth > overflow390.innerWidth) {
-          throw new Error(
-            `Horizontal overflow at 390px on ${shot.name}-${theme}: ${overflow390.scrollWidth} > ${overflow390.innerWidth}`,
-          );
-        }
+        await checkOverflow(page, 390, `${shot.name}-${theme}`);
 
         await page.close();
         process.stdout.write(`Captured ${shot.name}-${theme}.png (375px & 390px overflow OK)\n`);

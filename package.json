@@ -20,6 +20,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json && tsc -p src/sw/tsconfig.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "node test/e2e/flights.e2e.ts",
     "airports:build": "node scripts/build-airports.ts",
     "shots": "node scripts/shots.ts",
     "check:privacy": "node scripts/check-privacy.ts",
