@@ -144,13 +144,13 @@ export function rateLimit(options: {
   };
 }
 
-export function requireJsonOrigin(expectedOrigin: string): MiddlewareHandler<AppEnv> {
+export function requireJsonOrigin(expectedOrigin: string, options: { json?: boolean } = {}): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.header('origin') !== expectedOrigin) {
       return c.json({ error: 'forbidden_origin' }, 403);
     }
     const ct = c.req.header('content-type') ?? '';
-    if (!ct.toLowerCase().startsWith('application/json')) {
+    if ((options.json ?? true) && !ct.toLowerCase().startsWith('application/json')) {
       return c.json({ error: 'unsupported_media_type' }, 415);
     }
     await next();

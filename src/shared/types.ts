@@ -1,5 +1,16 @@
 export type FlightStatus = 'scheduled' | 'active' | 'landed' | 'cancelled' | 'diverted';
 
+export type {
+  AirlineRef,
+  AirportRef,
+  DayOffset,
+  Flight,
+  FlightInput,
+  FlightList,
+  RouteLookup,
+  Trip,
+} from './flights.ts';
+
 export type ProviderName = 'fake' | 'adsblol';
 
 export interface FlightPosition {
@@ -16,6 +27,7 @@ export interface FlightRecord {
   airline: string;
   origin: string;
   destination: string;
+  divertedTo?: string;
   scheduledDeparture: string;
   scheduledArrival: string;
   actualDeparture?: string;

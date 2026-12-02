@@ -9,14 +9,18 @@ describe('FakeProvider', () => {
     const provider = new FakeProvider({ now: () => fixed });
     const first = await provider.getFlights();
     const second = await provider.getFlights();
-    expect(first).toHaveLength(3);
+    expect(first).toHaveLength(12);
     expect(first).toEqual(second);
+    expect(new Set(first.map((f) => f.flightNumber)).size).toBe(12);
 
     const af = await provider.getFlightByNumber('af1234');
     expect(af?.origin).toBe('CDG');
     expect(af?.destination).toBe('JFK');
     expect(af?.delayMinutes).toBe(25);
     expect(af?.status).toBe('active');
+    const lh = await provider.getFlightByNumber('LH400');
+    expect(lh?.scheduledDeparture).toBe('2026-06-15T14:00:00.000Z');
+    expect(await provider.getFlightByNumber('ZZ999')).toBeNull();
   });
 
   it('respects FLAPS_NOW environment variable', async () => {

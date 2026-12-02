@@ -5,97 +5,9 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../src/server/app.ts';
-import { AuthStore } from '../src/server/auth/store.ts';
-import type { WebAuthnService } from '../src/server/auth/webauthn.ts';
 import { ConfigError, loadConfig } from '../src/server/config.ts';
 import { openDatabase, runMigrations } from '../src/server/db/sqlite.ts';
-import type { Logger } from '../src/server/logger.ts';
-
-const ORIGIN = 'http://localhost:5173';
-const silentLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
-
-function mockWebAuthn(): WebAuthnService {
-  let seq = 0;
-  return {
-    async registrationOptions(user) {
-      seq += 1;
-      return {
-        challenge: `reg-chal-${seq}`,
-        rp: { id: 'localhost', name: 'Flaps' },
-        user: { id: user.id, name: 'owner', displayName: user.displayName },
-        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-      } as PublicKeyCredentialCreationOptionsJSON;
-    },
-    async verifyRegistration(response, expectedChallenge) {
-      if ((response as unknown as { challenge?: string }).challenge !== expectedChallenge) return null;
-      return {
-        id: response.id,
-        publicKey: new Uint8Array([1, 2, 3, 4]),
-        counter: 0,
-        transports: ['internal'],
-        deviceType: 'multiDevice',
-        backedUp: true,
-      };
-    },
-    async authenticationOptions() {
-      seq += 1;
-      return { challenge: `auth-chal-${seq}`, rpId: 'localhost' } as PublicKeyCredentialRequestOptionsJSON;
-    },
-    async verifyAuthentication(response, expectedChallenge, passkey) {
-      if ((response as unknown as { challenge?: string }).challenge !== expectedChallenge) return null;
-      if (response.id !== passkey.id) return null;
-      return { credentialId: passkey.id, newCounter: passkey.counter + 1 };
-    },
-  };
-}
-
-function buildTestEnv(overrides: { cookieSecure?: boolean; authRateLimitMax?: number } = {}) {
-  let nowMs = Date.UTC(2026, 5, 15, 12, 0, 0);
-  const now = () => nowMs;
-  const advance = (ms: number) => {
-    nowMs += ms;
-  };
-  const db = openDatabase(':memory:');
-  const store = new AuthStore(db, now);
-  const config = loadConfig({
-    ORIGIN: overrides.cookieSecure ? 'https://flaps.example' : ORIGIN,
-    RP_ID: overrides.cookieSecure ? 'flaps.example' : 'localhost',
-    COOKIE_SECURE: overrides.cookieSecure ? 'true' : 'false',
-    DATA_DIR: ':memory:',
-  });
-  const app = createApp({
-    config,
-    logger: silentLogger,
-    store,
-    webauthn: mockWebAuthn(),
-    serveStatic: false,
-    now,
-    ...(overrides.authRateLimitMax !== undefined ? { authRateLimitMax: overrides.authRateLimitMax } : {}),
-  });
-  return { app, db, store, config, advance };
-}
-
-function post(path: string, body: unknown, cookie?: string) {
-  const headers: Record<string, string> = {
-    origin: ORIGIN,
-    'content-type': 'application/json',
-  };
-  if (cookie) headers.cookie = cookie;
-  return new Request(`http://localhost${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-}
-
-function extractCookie(res: Response): string {
-  const setCookie = res.headers.get('set-cookie');
-  if (!setCookie) throw new Error('expected set-cookie header');
-  const pair = setCookie.split(';')[0];
-  if (!pair) throw new Error('expected cookie key=value');
-  return pair;
-}
+import { buildTestEnv, extractCookie, post } from './helpers.ts';
 
 describe('healthz, security headers, and protected API', () => {
   it('returns 200 on /healthz without session and sets strict security headers', async () => {
