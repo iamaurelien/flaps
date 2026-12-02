@@ -11,6 +11,8 @@ Linux host with Docker and the Compose v2 plugin; all paths are relative to the 
   (Caddy, nginx, ...). Passkeys need a secure context: `https://` is mandatory for anything other
   than `localhost`. Flaps does not terminate TLS itself; your proxy does.
 - The `sqlite3` command line on the host, for backups (optional, see [Backup](#5-backup)).
+- No Docker? See [Run without Docker](#10-run-without-docker); the configuration, proxy and backup
+  sections still apply.
 
 ## 1. Get the code
 
@@ -39,8 +41,20 @@ a public installation:
 | `FLAPS_PROVIDER` | `fake` (offline, deterministic) or `adsblol` (live ADS-B, no key) |
 | `SESSION_TTL_DAYS`, `LOG_LEVEL`, `RP_NAME` | Optional |
 
-`HOST`, `PORT`, `ALLOW_PUBLIC_BIND` and `DATA_DIR` are set by `docker-compose.yml` for the container;
-keep their `.env.example` values, they only matter for local development.
+`docker-compose.yml` sets `HOST`, `PORT`, `ALLOW_PUBLIC_BIND` and `DATA_DIR` for the container (they
+override `.env` there): keep their `.env.example` values, they only matter outside Docker. Complete
+reference for the remaining variables, all read by the server unless noted:
+
+| Variable | Default | Role |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Bind address; a public or wildcard address is refused without `ALLOW_PUBLIC_BIND=1` |
+| `PORT` | `8791` | Listening port |
+| `ALLOW_PUBLIC_BIND` | `0` | Allow a public or wildcard bind; `docker-compose.yml` sets `1` and `HOST=0.0.0.0` for the container |
+| `DATA_DIR` | `./data` (`/app/data` in the container) | Directory of `flaps.db` (SQLite, WAL); created if missing |
+| `STATIC_DIR` | `./dist/web` (`/app/dist/web` in the image, set by the `Dockerfile`) | Built web app served by the server when `SERVE_STATIC=true`; keep unset |
+| `SERVE_STATIC` | `true` | Serve the web app from the server process; `false` only with the Vite dev server (`npm run dev`) |
+| `FLAPS_DATA_DIR` | `./data` | Read by `docker-compose.yml` only, not by the app: host directory mounted as `/app/data`. The backup and rollback commands below assume the default |
+| `FLAPS_NOW` | unset | Development and tests only: freezes the clock of the `fake` provider (ISO 8601 date, e.g. `2026-06-15T12:00:00.000Z`) for deterministic tests and screenshots. Never set it in a real installation |
 
 The container runs as the unprivileged `node` user (uid 1000). The data directory must be writable by it:
 
@@ -214,7 +228,9 @@ docker compose start flaps
   `COOKIE_SECURE=true` (or remove the line) and check `ORIGIN`.
 - `Configuration error: HOST must be loopback or private...`: `ALLOW_PUBLIC_BIND` was changed; the
   compose file already sets it for the container.
-- `setup_required` in the logs: run the `approve-setup` command from step 4.
+- `setup_required` in the logs: run the `approve-setup` command from step 4 (`npm run
+  approve-setup` outside Docker, `docker compose exec flaps node dist/server/cli.js approve-setup`
+  with Docker); the log line repeats both commands.
 - `EACCES` or `SQLITE_CANTOPEN` at startup: `data/` is not writable by uid 1000
   (`sudo chown -R 1000:1000 data`).
 - The browser refuses the passkey: the page must be served at exactly `ORIGIN` over HTTPS (or
@@ -234,3 +250,29 @@ docker compose start flaps
 - The container runs as a non-root user with a read-only root filesystem, no capabilities and
   `no-new-privileges`: keep those settings in `docker-compose.yml`.
 - Report vulnerabilities privately, see [SECURITY.md](../SECURITY.md).
+
+## 10. Run without Docker
+
+On a host with Node.js 24+ and npm, the built server serves the web app and the API from one
+process, with the same configuration and data directory as the container. From the clone directory:
+
+```bash
+cp .env.example .env        # skip if already done
+npm ci
+npm run build               # dist/server + dist/web
+npm start                   # node --env-file-if-exists=.env dist/server/main.js
+curl -f http://127.0.0.1:8791/healthz   # {"ok":true,...}
+```
+
+`npm start` reads `.env` when present. Before enrolling the passkey, set `ORIGIN` in `.env` to the
+address opened in the browser: `http://localhost:8791` for a local test, or the `https://` URL of the
+reverse proxy (section 3) for a remote host; `RP_ID` defaults to its hostname and `COOKIE_SECURE`
+to `true` for a non-localhost origin. Data lives in `DATA_DIR` (`./data`), backups work as in
+section 5. The setup token is issued from the same directory with the same `.env`:
+
+```bash
+npm run approve-setup       # node --env-file-if-exists=.env src/server/cli.ts approve-setup
+```
+
+Nothing restarts the process after a crash or a host reboot in this mode: for a long-lived
+installation, prefer Docker.

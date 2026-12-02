@@ -36,6 +36,22 @@ Useful commands:
 
 Docker Compose, a domain behind an HTTPS reverse proxy (required for passkeys), backup, update and rollback: everything is in [docs/INSTALL.md](docs/INSTALL.md).
 
+### Run without Docker
+
+On a host with Node.js 24+, the built server serves the web app and API from one process:
+
+```bash
+cp .env.example .env
+npm ci
+npm run build
+npm start          # node --env-file-if-exists=.env dist/server/main.js
+curl http://127.0.0.1:8791/healthz
+```
+
+In `.env`, set `ORIGIN` to the address opened in the browser (`http://localhost:8791` for a local
+test; `https://...` behind a reverse proxy) before enrolling the passkey with `npm run approve-setup`.
+Data is stored in `./data` (`DATA_DIR`). Details in [docs/INSTALL.md](docs/INSTALL.md#10-run-without-docker).
+
 ## Contributing and security
 
 - Planning lives in [docs/JALONS.md](docs/JALONS.md); project rules for contributors and agents in [AGENTS.md](AGENTS.md). Every change goes through a branch and a pull request, and CI must be green (lint, typecheck, tests, privacy and license checks, secret scan, build).

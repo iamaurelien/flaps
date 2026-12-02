@@ -41,7 +41,9 @@ function main(): void {
       provider: config.provider,
     });
     if (store.countUsers() === 0) {
-      logger.warn('setup_required', { hint: 'run `npm run approve-setup` to issue a one-time setup token' });
+      logger.warn('setup_required', {
+        hint: 'run `npm run approve-setup` (outside Docker) or `docker compose exec flaps node dist/server/cli.js approve-setup` (Docker) to issue a one-time setup token',
+      });
     }
   });
 
