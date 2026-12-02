@@ -15,26 +15,20 @@ describe('network allowlist', () => {
   it('refuses any host outside the list without calling fetch', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    for (const url of ['https://example.com/', 'http://127.0.0.1:8791/', 'https://api.adsbdb.com/v0/callsign/AF1234']) {
+    for (const url of ['https://example.com/', 'http://127.0.0.1:8791/', 'https://api.adsb.lol/v2/callsign/AF1234']) {
       await expect(safeFetch(url)).rejects.toBeInstanceOf(NetworkAllowlistError);
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('lets a listed host through and refuses redirect overrides', async () => {
-    const mutable = ALLOWED_HOSTS as Set<string>;
-    mutable.add('api.adsbdb.com');
-    try {
-      const fetchMock = vi.fn(async () => new Response('ok'));
-      vi.stubGlobal('fetch', fetchMock);
-      const init: RequestInit = { headers: { accept: 'application/json' }, redirect: 'follow' };
-      await safeFetch('https://api.adsbdb.com/v0/callsign/AF1234', init);
-      expect(fetchMock).toHaveBeenCalledWith('https://api.adsbdb.com/v0/callsign/AF1234', {
-        ...init,
-        redirect: 'error',
-      });
-    } finally {
-      mutable.delete('api.adsbdb.com');
-    }
+    const fetchMock = vi.fn(async () => new Response('ok'));
+    vi.stubGlobal('fetch', fetchMock);
+    const init: RequestInit = { headers: { accept: 'application/json' }, redirect: 'follow' };
+    await safeFetch('https://api.adsbdb.com/v0/callsign/AF1234', init);
+    expect(fetchMock).toHaveBeenCalledWith('https://api.adsbdb.com/v0/callsign/AF1234', {
+      ...init,
+      redirect: 'error',
+    });
   });
 });

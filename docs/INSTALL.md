@@ -38,7 +38,7 @@ a public installation:
 | `RP_ID` | `flaps.example.com`: the `ORIGIN` hostname or a parent domain of it |
 | `COOKIE_SECURE` | `true`, or remove the line (defaults to `true` for a non-localhost origin; `false` is refused) |
 | `TRUSTED_PROXIES` | Addresses allowed to set `X-Forwarded-For`, see the proxy options below |
-| `FLAPS_PROVIDER` | `fake` (offline, deterministic) or `adsblol` (live ADS-B, no key) |
+| `FLAPS_PROVIDER` | `fake` (offline, deterministic) or `adsblol` (live ADS-B + server-side `api.adsbdb.com` route suggestions, cached, 400 req/UTC day max) |
 | `SESSION_TTL_DAYS`, `LOG_LEVEL`, `RP_NAME` | Optional |
 
 `docker-compose.yml` sets `HOST`, `PORT`, `ALLOW_PUBLIC_BIND` and `DATA_DIR` for the container (they
