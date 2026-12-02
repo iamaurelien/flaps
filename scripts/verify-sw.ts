@@ -1,0 +1,177 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { gzipSync } from 'node:zlib';
+
+interface ViteManifestEntry {
+  file: string;
+  css?: string[];
+  assets?: string[];
+}
+
+const DIST_DIR = resolve('dist/web');
+const SW_PATH = join(DIST_DIR, 'sw.js');
+const MANIFEST_PATH = join(DIST_DIR, '.vite', 'manifest.json');
+const ASSETS_DIR = join(DIST_DIR, 'assets');
+const MAX_INITIAL_JS_GZIP_BYTES = 150 * 1024;
+
+function assert(cond: unknown, msg: string): void {
+  if (!cond) throw new Error(`verify-sw failed: ${msg}`);
+}
+
+function collectExpectedUrls(): string[] {
+  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as Record<string, ViteManifestEntry>;
+  const expected = new Set<string>([
+    '/',
+    '/manifest.webmanifest',
+    '/icons/favicon.svg',
+    '/icons/icon-192.png',
+    '/icons/icon-512.png',
+    '/icons/icon-maskable-512.png',
+    '/icons/apple-touch-icon.png',
+  ]);
+  for (const entry of Object.values(manifest)) {
+    if (entry.file) expected.add(`/${entry.file.replace(/^\/+/, '')}`);
+    for (const css of entry.css ?? []) expected.add(`/${css.replace(/^\/+/, '')}`);
+    for (const asset of entry.assets ?? []) expected.add(`/${asset.replace(/^\/+/, '')}`);
+  }
+  return [...expected].sort();
+}
+
+function checkInitialJsBundle(): number {
+  const files = readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.js'));
+  assert(files.length > 0, 'no JS bundle found in dist/web/assets');
+  let totalGzip = 0;
+  for (const file of files) {
+    const gz = gzipSync(readFileSync(join(ASSETS_DIR, file)));
+    totalGzip += gz.length;
+  }
+  assert(
+    totalGzip <= MAX_INITIAL_JS_GZIP_BYTES,
+    `initial JS gzip size ${totalGzip} bytes exceeds limit ${MAX_INITIAL_JS_GZIP_BYTES} bytes`,
+  );
+  return totalGzip;
+}
+
+async function verifySwBehavior(swSource: string, expectedUrls: readonly string[]): Promise<void> {
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const cachedByStore = new Map<string, Map<string, Response>>();
+
+  const cachesMock = {
+    open: async (name: string) => {
+      let store = cachedByStore.get(name);
+      if (!store) {
+        store = new Map();
+        cachedByStore.set(name, store);
+      }
+      return {
+        addAll: async (urls: string[]) => {
+          for (const url of urls) {
+            store.set(url, new Response(`cached:${url}`, { status: 200 }));
+          }
+        },
+        match: async (req: string | { url: string }) => {
+          const key = typeof req === 'string' ? req : new URL(req.url).pathname;
+          return store.get(key);
+        },
+      };
+    },
+    keys: async () => [...cachedByStore.keys()],
+    delete: async (name: string) => cachedByStore.delete(name),
+  };
+
+  let skipWaitingCalled = false;
+  const selfMock = {
+    location: new URL('https://example.com/sw.js'),
+    addEventListener: (type: string, fn: (event: unknown) => void) => {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    skipWaiting: async () => {
+      skipWaitingCalled = true;
+    },
+    clients: { claim: async () => {} },
+  };
+
+  const sandbox = {
+    self: selfMock,
+    caches: cachesMock,
+    URL,
+    Response,
+    fetch: async () => {
+      throw new Error('offline');
+    },
+  };
+
+  runInNewContext(swSource, sandbox);
+
+  // 1. Run install event and verify precache + no automatic skipWaiting.
+  const installTasks: Promise<unknown>[] = [];
+  for (const fn of listeners.get('install') ?? []) {
+    fn({ waitUntil: (p: Promise<unknown>) => installTasks.push(p) });
+  }
+  await Promise.all(installTasks);
+  assert(!skipWaitingCalled, 'install must not call skipWaiting() automatically');
+
+  const stores = [...cachedByStore.values()];
+  assert(stores.length === 1, `expected 1 cache store after install, got ${stores.length}`);
+  const cachedUrls = [...(stores[0]?.keys() ?? [])];
+
+  for (const url of expectedUrls) {
+    assert(cachedUrls.includes(url), `missing precache URL in sw.js: ${url}`);
+  }
+  for (const url of cachedUrls) {
+    assert(!url.startsWith('/api') && url !== '/healthz', `forbidden API URL in precache: ${url}`);
+  }
+
+  // 2. Verify /api/* and /healthz are completely bypassed.
+  const fetchHandlers = listeners.get('fetch') ?? [];
+  assert(fetchHandlers.length === 1, 'expected 1 fetch listener');
+
+  for (const path of ['/api/me', '/api/auth/status', '/healthz']) {
+    let responded = false;
+    fetchHandlers[0]?.({
+      request: { url: `https://example.com${path}`, method: 'GET', mode: 'cors' },
+      respondWith: () => {
+        responded = true;
+      },
+    });
+    assert(!responded, `SW must bypass ${path} without calling respondWith`);
+  }
+
+  // 3. Verify offline navigation falls back to cached '/' app shell.
+  let navResponse: Promise<Response> | undefined;
+  fetchHandlers[0]?.({
+    request: { url: 'https://example.com/#/flights', method: 'GET', mode: 'navigate' },
+    respondWith: (p: Promise<Response>) => {
+      navResponse = p;
+    },
+  });
+  assert(navResponse, 'SW must handle offline navigate requests');
+  const resolved = await navResponse;
+  assert(resolved?.status === 200, `offline shell fallback returned ${resolved?.status}`);
+  assert((await resolved?.text()) === 'cached:/', 'offline navigation did not return cached "/" shell');
+
+  // 4. Verify SKIP_WAITING message triggers skipWaiting().
+  for (const fn of listeners.get('message') ?? []) {
+    fn({ data: { type: 'SKIP_WAITING' } });
+  }
+  assert(skipWaitingCalled, 'SKIP_WAITING message did not invoke skipWaiting()');
+}
+
+async function main(): Promise<void> {
+  assert(existsSync(MANIFEST_PATH), `missing ${MANIFEST_PATH}`);
+  assert(existsSync(SW_PATH), `missing ${SW_PATH}`);
+
+  const expectedUrls = collectExpectedUrls();
+  const swSource = readFileSync(SW_PATH, 'utf8');
+  await verifySwBehavior(swSource, expectedUrls);
+  const jsGzipBytes = checkInitialJsBundle();
+
+  process.stdout.write(
+    `SW verification passed (${expectedUrls.length} precached URLs, 0 /api cached, offline shell OK, initial JS ${(jsGzipBytes / 1024).toFixed(2)} KiB gzip).\n`,
+  );
+}
+
+await main();

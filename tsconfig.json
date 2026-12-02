@@ -7,5 +7,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src/server", "src/shared", "src/mock", "scripts", "test", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src/server", "src/shared", "src/mock", "src/sw/sw.test.ts", "scripts", "test", "vite.config.ts", "vitest.config.ts"]
 }

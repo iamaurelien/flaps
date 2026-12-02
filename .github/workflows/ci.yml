@@ -79,3 +79,46 @@ jobs:
           curl -fsS http://127.0.0.1:8791/healthz
           CODE=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8791/api/me)
           test "$CODE" = "401"
+
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Run Lighthouse mobile audit (a11y >= 95 & PWA installable)
+        run: |
+          TMP_DATA=$(mktemp -d)
+          SERVE_STATIC=true STATIC_DIR=dist/web DATA_DIR="$TMP_DATA" \
+            HOST=127.0.0.1 PORT=8791 ORIGIN=http://localhost:8791 RP_ID=localhost COOKIE_SECURE=false \
+            node dist/server/main.js &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP_DATA"' EXIT
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://localhost:8791/healthz; then break; fi
+            sleep 1
+          done
+          npx --yes lighthouse@11.7.1 http://localhost:8791/ \
+            --chrome-flags="--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage" \
+            --only-categories=accessibility,pwa \
+            --output=json --output-path="$RUNNER_TEMP/lh.json" --quiet
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const a11y = Math.round((report.categories.accessibility?.score ?? 0) * 100);
+            const audits = report.audits;
+            const required = ["installable-manifest", "service-worker", "viewport", "themed-omnibox", "maskable-icon", "apple-touch-icon"];
+            console.log("Lighthouse mobile accessibility:", a11y);
+            for (const id of required) {
+              console.log(`  ${id}: score=${audits[id]?.score} (${audits[id]?.title ?? ""})`);
+            }
+            if (a11y < 95) throw new Error(`Accessibility score ${a11y} < 95`);
+            for (const id of required) {
+              if (audits[id]?.score !== 1) throw new Error(`PWA audit failed: ${id}`);
+            }
+          ' "$RUNNER_TEMP/lh.json"

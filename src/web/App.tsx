@@ -7,6 +7,7 @@ import {
 import { useEffect, useState } from 'preact/hooks';
 import { fr } from '../shared/i18n/fr.ts';
 import type { AuthStatus, MeResponse } from '../shared/types.ts';
+import { registerServiceWorker, type SwUpdateHandle } from '../sw/register.ts';
 import { TabBar } from './components/TabBar.tsx';
 import { useRoute } from './router.ts';
 import { AuthScreen } from './screens/AuthScreen.tsx';
@@ -33,6 +34,11 @@ export function App() {
   const [theme, setTheme] = useState<ThemePreference>(() => getStoredTheme());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [swUpdate, setSwUpdate] = useState<SwUpdateHandle | null>(null);
+
+  useEffect(() => {
+    registerServiceWorker((handle) => setSwUpdate(handle));
+  }, []);
 
   async function refresh(): Promise<void> {
     setError(null);
@@ -141,6 +147,14 @@ export function App() {
         {fr.app.skipToContent}
       </button>
       <main id="main-content" class="app-shell" tabIndex={-1}>
+        {swUpdate && (
+          <div class="update-banner" role="status" aria-live="polite">
+            <span class="update-banner-text">{fr.app.updateAvailable}</span>
+            <button type="button" class="btn btn--primary update-banner-btn" onClick={() => swUpdate.applyUpdate()}>
+              {fr.app.updateAction}
+            </button>
+          </div>
+        )}
         {error && (
           <p class="notice-error" role="alert">
             {error}
