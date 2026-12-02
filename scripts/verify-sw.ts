@@ -1,10 +1,14 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 
-interface ViteManifestEntry {
+export interface ViteManifestEntry {
   file: string;
+  isEntry?: boolean;
+  imports?: string[];
+  dynamicImports?: string[];
   css?: string[];
   assets?: string[];
 }
@@ -12,15 +16,46 @@ interface ViteManifestEntry {
 const DIST_DIR = resolve('dist/web');
 const SW_PATH = join(DIST_DIR, 'sw.js');
 const MANIFEST_PATH = join(DIST_DIR, '.vite', 'manifest.json');
-const ASSETS_DIR = join(DIST_DIR, 'assets');
 const MAX_INITIAL_JS_GZIP_BYTES = 150 * 1024;
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`verify-sw failed: ${msg}`);
 }
 
-function collectExpectedUrls(): string[] {
-  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as Record<string, ViteManifestEntry>;
+export function collectInitialJsFiles(manifest: Record<string, ViteManifestEntry>): string[] {
+  const visitedKeys = new Set<string>();
+  const jsFiles = new Set<string>();
+
+  const visit = (key: string): void => {
+    if (visitedKeys.has(key)) return;
+    visitedKeys.add(key);
+    const entry = manifest[key];
+    if (!entry) return;
+    if (entry.file.endsWith('.js')) jsFiles.add(entry.file);
+    for (const imp of entry.imports ?? []) {
+      visit(imp);
+    }
+  };
+
+  for (const [key, entry] of Object.entries(manifest)) {
+    if (entry.isEntry) visit(key);
+  }
+
+  return [...jsFiles].sort();
+}
+
+export function measureInitialJsGzip(distDir: string, manifest: Record<string, ViteManifestEntry>): number {
+  const files = collectInitialJsFiles(manifest);
+  assert(files.length > 0, 'no entry JS bundle found in .vite/manifest.json');
+  let totalGzip = 0;
+  for (const relFile of files) {
+    const gz = gzipSync(readFileSync(join(distDir, relFile)));
+    totalGzip += gz.length;
+  }
+  return totalGzip;
+}
+
+function collectExpectedUrls(manifest: Record<string, ViteManifestEntry>): string[] {
   const expected = new Set<string>([
     '/',
     '/manifest.webmanifest',
@@ -38,14 +73,8 @@ function collectExpectedUrls(): string[] {
   return [...expected].sort();
 }
 
-function checkInitialJsBundle(): number {
-  const files = readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.js'));
-  assert(files.length > 0, 'no JS bundle found in dist/web/assets');
-  let totalGzip = 0;
-  for (const file of files) {
-    const gz = gzipSync(readFileSync(join(ASSETS_DIR, file)));
-    totalGzip += gz.length;
-  }
+function checkInitialJsBundle(manifest: Record<string, ViteManifestEntry>): number {
+  const totalGzip = measureInitialJsGzip(DIST_DIR, manifest);
   assert(
     totalGzip <= MAX_INITIAL_JS_GZIP_BYTES,
     `initial JS gzip size ${totalGzip} bytes exceeds limit ${MAX_INITIAL_JS_GZIP_BYTES} bytes`,
@@ -164,14 +193,18 @@ async function main(): Promise<void> {
   assert(existsSync(MANIFEST_PATH), `missing ${MANIFEST_PATH}`);
   assert(existsSync(SW_PATH), `missing ${SW_PATH}`);
 
-  const expectedUrls = collectExpectedUrls();
+  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as Record<string, ViteManifestEntry>;
+  const expectedUrls = collectExpectedUrls(manifest);
   const swSource = readFileSync(SW_PATH, 'utf8');
   await verifySwBehavior(swSource, expectedUrls);
-  const jsGzipBytes = checkInitialJsBundle();
+  const jsGzipBytes = checkInitialJsBundle(manifest);
 
   process.stdout.write(
     `SW verification passed (${expectedUrls.length} precached URLs, 0 /api cached, offline shell OK, initial JS ${(jsGzipBytes / 1024).toFixed(2)} KiB gzip).\n`,
   );
 }
 
-await main();
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  await main();
+}
