@@ -1,0 +1,16 @@
+# Gitleaks configuration, used by the CI `secrets` job and by local scans:
+#   gitleaks dir . --redact --config .gitleaks.toml --exit-code 1
+#   gitleaks git --log-opts=--all --redact --config .gitleaks.toml --exit-code 1
+# Every built-in rule stays active: the default set is extended, never replaced.
+title = "Flaps"
+
+[extend]
+useDefault = true
+
+# Minimal allowlist, restricted to synthetic values used by test fixtures.
+# Keep it narrow: scope entries to test/fixtures/ and never add a real-looking secret.
+[allowlist]
+description = "Synthetic values used by test fixtures only"
+paths = [
+  '''^test/fixtures/''',
+]

@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:privacy
+      - run: npm run check:licenses
+      - run: npm run build
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks v8.30.1 (sha256 pinned)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/gitleaks" version
+      - name: Scan the full git history for secrets
+        run: gitleaks git --log-opts=--all --redact --config .gitleaks.toml --exit-code 1
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image and verify size <= 300 MB
+        run: |
+          docker build -t flaps:ci .
+          docker image ls flaps:ci
+          SIZE=$(docker image inspect flaps:ci --format='{{.Size}}')
+          echo "Image size bytes: $SIZE"
+          test "$SIZE" -le 314572800
+      - name: Smoke test non-root read-only container
+        run: |
+          TMP_DATA=$(mktemp -d)
+          chmod 777 "$TMP_DATA"
+          docker run -d --name flaps-ci \
+            -p 127.0.0.1:8791:8791 \
+            -e HOST=0.0.0.0 -e ALLOW_PUBLIC_BIND=1 -e ORIGIN=http://localhost -e RP_ID=localhost -e COOKIE_SECURE=false \
+            -v "$TMP_DATA:/app/data" \
+            --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges:true \
+            flaps:ci
+          trap 'docker rm -f flaps-ci && rm -rf "$TMP_DATA"' EXIT
+          USER_NAME=$(docker exec flaps-ci whoami)
+          test "$USER_NAME" = "node"
+          RO=$(docker inspect flaps-ci --format='{{.HostConfig.ReadonlyRootfs}}')
+          test "$RO" = "true"
+          for i in 1 2 3 4 5; do
+            if curl -fsS http://127.0.0.1:8791/healthz; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8791/healthz
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8791/api/me)
+          test "$CODE" = "401"

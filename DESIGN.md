@@ -1,0 +1,37 @@
+# DESIGN.md — Flaps
+
+## 1. Direction en cinq lignes
+1. **Produit** : compagnon de vol personnel auto-hébergé qui suit l'avion sur un globe et archive chaque trajet.
+2. **Caractère** : calme, exact, tactile — un instrument de lecture immédiate, jamais un site marketing.
+3. **Monde** : instrumentation de cockpit de nuit (sombre) et carte d'embarquement papier mate (clair), associés au tableau mécanique split-flap.
+4. **Moments** : le globe (J3) et le passeport (J7) porteront le delight ; toute la coque reste neutre et précise.
+5. **Signature** : codes IATA, heures, portes et bandeaux en `B612 Mono` (chiffres tabulaires) avec composant `SplitFlap` mécanique.
+
+## 2. Palette et contrastes (WCAG AA)
+Accent unique : **Cyan avionique PFD** (`#34C0D2` sombre / `#0B6B79` clair), issu des écrans Airbus PFD (origine de B612 Mono). Tous les couples texte/statut/accent sur `--bg`, `--surface` et `--elevated` dépassent 4.76:1.
+
+| Rôle CSS | Sombre « Cockpit » (`[data-theme="dark"]`) | Clair « Carte d'embarquement » (`[data-theme="light"]`) |
+|---|---|---|
+| `--bg` / `--surface` / `--elevated` | `#0C0F13` / `#141920` / `#1C222B` | `#F4F3EE` / `#FFFFFF` / `#E9E7DF` |
+| `--flap-bg` / `--flap-fg` | `#10141A` / `#EDF1F5` | `#171B21` / `#F2F4F7` |
+| `--text-primary` / `--text-secondary` / `--text-muted` | `#EDF1F5` / `#A3AEBD` / `#8592A3` | `#15171A` / `#4B4A45` / `#615E56` |
+| `--border` / `--border-strong` | `#27303C` / `#3B4758` | `#D5D2C8` / `#9E9A8E` |
+| `--accent` / `--accent-ink` | `#34C0D2` / `#061316` | `#0B6B79` / `#FFFFFF` |
+| `--status-ontime` / `--status-delayed` / `--status-cancelled` | `#34C285` / `#E6A835` / `#F26B63` | `#147249` / `#8A5500` / `#BE2B25` |
+
+Thème par défaut via `prefers-color-scheme`, surcharge `data-theme` sur `<html>` persistée dans `localStorage('flaps:theme')` (`system` | `dark` | `light`), `color-scheme` et `<meta name="theme-color">` synchronisés en JS (zéro script inline, CSP `'self'`).
+
+## 3. Typographie et grille
+- **Polices auto-hébergées (SIL OFL 1.1)** : `IBM Plex Sans Variable` (`latin` + `latin-ext`, `400 700`) pour le texte ; `B612 Mono` (`latin`, `400` et `700`) pour codes IATA, heures, portes et volets mécaniques.
+- **Échelle (mode Operate)** : `--text-xs: 0.75rem/1.33`, `--text-sm: 0.875rem/1.43`, `--text-base: 1rem/1.5`, `--text-lg: 1.125rem/1.35`, `--text-xl: 1.375rem/1.25` (`text-wrap: balance`). Chiffres tabulaires (`font-variant-numeric: tabular-nums`) sur `.mono` et les données.
+- **Grille 4 px** : `--space-1` (4 px) à `--space-8` (32 px), gouttière `16px`, largeur max `480px` centrée sur desktop, plein écran mobile 375–390 px.
+- **Rayons imbriqués** : `--radius-card: 12px`, `--radius-control: 8px`, `--radius-cell: 4px`, `--radius-pill: 999px` (badges statut uniquement).
+- **Ombres neutres uniquement** : `--shadow-sm` et `--shadow-flap` ; aucune ombre colorée.
+
+## 4. Mouvement, tactile et accessibilité
+- **Courbes** : `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)` ; durées `--dur-press: 120ms`, `--dur-ui: 180ms`, `--dur-flap: 90ms`.
+- **Règles** : uniquement `transform` et `opacity`, jamais `transition: all` ni `ease-in`, `:active { transform: scale(0.97) }` sur boutons, hovers protégés par `@media (hover: hover) and (pointer: fine)`, `:focus-visible` à `2px solid var(--accent)`, `prefers-reduced-motion: reduce` respecté partout (SplitFlap instantané).
+- **Mobile iOS standalone** : `viewport-fit=cover`, safe areas, `min-height: 100dvh`, cibles ≥ 44 px, inputs ≥ 16 px, `touch-action: manipulation`, navigation hash `#/...`.
+
+## 5. Interdits
+Dégradés violet/bleu, bleu/vert Tailwind par défaut, ombres colorées, glassmorphism, émojis comme icônes, cartes identiques sans hiérarchie, texte marketing creux, haptique en V1.

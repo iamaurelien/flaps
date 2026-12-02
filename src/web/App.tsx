@@ -1,0 +1,173 @@
+import {
+  type PublicKeyCredentialCreationOptionsJSON,
+  type PublicKeyCredentialRequestOptionsJSON,
+  startAuthentication,
+  startRegistration,
+} from '@simplewebauthn/browser';
+import { useEffect, useState } from 'preact/hooks';
+import { fr } from '../shared/i18n/fr.ts';
+import type { AuthStatus, MeResponse } from '../shared/types.ts';
+import { TabBar } from './components/TabBar.tsx';
+import { useRoute } from './router.ts';
+import { AuthScreen } from './screens/AuthScreen.tsx';
+import { FlightsScreen } from './screens/FlightsScreen.tsx';
+import { PlaceholderScreen } from './screens/PlaceholderScreen.tsx';
+import { SettingsScreen } from './screens/SettingsScreen.tsx';
+import { getStoredTheme, setThemePreference, type ThemePreference } from './theme.ts';
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+
+export function App() {
+  const route = useRoute();
+  const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [theme, setTheme] = useState<ThemePreference>(() => getStoredTheme());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh(): Promise<void> {
+    setError(null);
+    const res = await fetch('/api/auth/status');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const next = (await res.json()) as AuthStatus;
+    setStatus(next);
+    if (next.authenticated) {
+      const meRes = await fetch('/api/me');
+      if (meRes.ok) setMe((await meRes.json()) as MeResponse);
+    } else {
+      setMe(null);
+    }
+  }
+
+  useEffect(() => {
+    refresh().catch(() => setError(fr.auth.errorLoad));
+  }, []);
+
+  async function handleRegister(token: string, displayName: string): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      const { challengeId, options } = await postJson<{
+        challengeId: string;
+        options: PublicKeyCredentialCreationOptionsJSON;
+      }>('/api/auth/register/options', { token, displayName: displayName || undefined });
+      const response = await startRegistration({ optionsJSON: options });
+      await postJson('/api/auth/register/verify', { challengeId, response });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : fr.auth.errorRegister);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLogin(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      const { challengeId, options } = await postJson<{
+        challengeId: string;
+        options: PublicKeyCredentialRequestOptionsJSON;
+      }>('/api/auth/login/options', {});
+      const response = await startAuthentication({ optionsJSON: options });
+      await postJson('/api/auth/login/verify', { challengeId, response });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : fr.auth.errorLogin);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLogout(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await postJson('/api/auth/logout', {});
+      await refresh();
+    } catch {
+      setError(fr.auth.errorLogout);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleThemeChange(pref: ThemePreference): void {
+    setTheme(pref);
+    setThemePreference(pref);
+  }
+
+  if (!status) {
+    return (
+      <main id="main-content" class="app-shell" aria-busy="true">
+        <div class="sheet" role="status" aria-live="polite">
+          <div class="skeleton-block" style={{ width: '40%' }} />
+          <div class="skeleton-block" style={{ width: '75%' }} />
+          <span class="sr-only">{fr.app.loading}</span>
+        </div>
+        {error && (
+          <p class="notice-error" role="alert">
+            {error}
+          </p>
+        )}
+      </main>
+    );
+  }
+
+  if (!status.authenticated || !me) {
+    return (
+      <AuthScreen
+        initialized={status.initialized}
+        busy={busy}
+        error={error}
+        onRegister={handleRegister}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
+  return (
+    <>
+      <button type="button" class="skip-link" onClick={() => document.getElementById('main-content')?.focus()}>
+        {fr.app.skipToContent}
+      </button>
+      <main id="main-content" class="app-shell" tabIndex={-1}>
+        {error && (
+          <p class="notice-error" role="alert">
+            {error}
+          </p>
+        )}
+        {route === 'flights' && <FlightsScreen me={me} />}
+        {route === 'globe' && (
+          <PlaceholderScreen
+            title={fr.globe.title}
+            flapCode={fr.globe.flapCode}
+            milestone={fr.globe.milestone}
+            body={fr.globe.body}
+          />
+        )}
+        {route === 'passport' && (
+          <PlaceholderScreen
+            title={fr.passport.title}
+            flapCode={fr.passport.flapCode}
+            milestone={fr.passport.milestone}
+            body={fr.passport.body}
+          />
+        )}
+        {route === 'settings' && (
+          <SettingsScreen me={me} theme={theme} busy={busy} onThemeChange={handleThemeChange} onLogout={handleLogout} />
+        )}
+      </main>
+      <TabBar current={route} />
+    </>
+  );
+}

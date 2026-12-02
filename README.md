@@ -1,0 +1,42 @@
+# Flaps
+
+Flaps is a self-hosted, mobile-first progressive web app to track your flights: upcoming and past flights, a 3D globe of your routes, a flight passport (distance, hours, countries, airlines), airport weather, simple push alerts (takeoff, landing) and iCal export. Split-flap look, passkey login, one Docker container, SQLite, no paid API.
+
+**Status:** milestone J0 (foundation: Node 24, Hono, Preact, passkeys, SQLite, CI, Docker).
+
+**License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
+
+**Data:** free sources only, no API key: ADS-B community feeds (adsb.lol, airplanes.live, OpenSky), NOAA aviation weather, adsbdb, OurAirports, OpenFreeMap / OpenStreetMap. Credits are shown in the app.
+
+## Local development
+
+Requirements: Node.js 24+ and npm.
+
+```bash
+cp .env.example .env
+npm ci
+npm run dev:mock
+```
+
+Open `http://localhost:5173`. To register the single owner passkey, generate a one-time setup token (valid 15 minutes) in another terminal:
+
+```bash
+npm run approve-setup
+```
+
+Useful commands:
+
+- `npm run lint` — Biome lint/format check + TypeScript strict typecheck
+- `npm test` — Vitest unit and server tests (runs on `FakeProvider`, no network)
+- `npm run check:privacy` — fails on personal data in tracked files (public IPs, private hosts, e-mails, paths, keys)
+- `npm run check:licenses` — verifies the full dependency tree against allowed licenses
+- `npm run build` — builds server (`dist/server`) and web app (`dist/web`)
+
+## Self-hosting
+
+Docker Compose, a domain behind an HTTPS reverse proxy (required for passkeys), backup, update and rollback: everything is in [docs/INSTALL.md](docs/INSTALL.md).
+
+## Contributing and security
+
+- Planning lives in [docs/JALONS.md](docs/JALONS.md); project rules for contributors and agents in [AGENTS.md](AGENTS.md). Every change goes through a branch and a pull request, and CI must be green (lint, typecheck, tests, privacy and license checks, secret scan, build).
+- Please report vulnerabilities privately through GitHub Security Advisories instead of opening a public issue: see [SECURITY.md](SECURITY.md). Never commit `.env` or real travel data.
