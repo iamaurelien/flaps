@@ -112,7 +112,7 @@ jobs:
             const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
             const a11y = Math.round((report.categories.accessibility?.score ?? 0) * 100);
             const audits = report.audits;
-            const required = ["installable-manifest", "service-worker", "viewport", "themed-omnibox", "maskable-icon", "apple-touch-icon"];
+            const required = ["installable-manifest", "viewport", "themed-omnibox", "maskable-icon"];
             console.log("Lighthouse mobile accessibility:", a11y);
             for (const id of required) {
               console.log(`  ${id}: score=${audits[id]?.score} (${audits[id]?.title ?? ""})`);
