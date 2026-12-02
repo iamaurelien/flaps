@@ -11,6 +11,10 @@ const BASE_URL = 'https://api.adsbdb.com/v0/callsign/';
 const TTL_OK_MS = 7 * 86_400_000;
 const TTL_NOT_FOUND_MS = 86_400_000;
 const DEFAULT_TIMEOUT_MS = 5_000;
+export const MAX_ADSBDB_RESPONSE_BYTES = 64 * 1024;
+const MAX_AIRLINE_NAME_LEN = 80;
+const MAX_AIRPORT_CODE_LEN = 4;
+const AIRLINE_IATA_RE = /^[A-Z0-9]{2,3}$/;
 
 interface CacheRow {
   status: number;
@@ -28,18 +32,27 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function asNonEmptyString(v: unknown): string | null {
-  return typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
+function asNonEmptyString(v: unknown, maxLen: number): string | null {
+  if (typeof v !== 'string') return null;
+  const trimmed = v.trim();
+  if (trimmed === '') return null;
+  return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
+}
+
+function asCode(v: unknown, maxLen: number): string | null {
+  if (typeof v !== 'string') return null;
+  const trimmed = v.trim().toUpperCase();
+  return trimmed !== '' && trimmed.length <= maxLen ? trimmed : null;
 }
 
 function resolveAirport(raw: unknown, airports: AirportIndex): AirportRef | null {
   if (!isRecord(raw)) return null;
-  const iata = asNonEmptyString(raw.iata_code)?.toUpperCase();
+  const iata = asCode(raw.iata_code, MAX_AIRPORT_CODE_LEN);
   if (iata) {
     const found = airports.get(iata);
     if (found) return found;
   }
-  const icao = asNonEmptyString(raw.icao_code)?.toUpperCase();
+  const icao = asCode(raw.icao_code, MAX_AIRPORT_CODE_LEN);
   return icao ? airports.getByIcao(icao) : null;
 }
 
@@ -47,8 +60,10 @@ function parseAdsbdbBody(raw: unknown, flightNumber: string, airports: AirportIn
   if (!isRecord(raw) || !isRecord(raw.response) || !isRecord(raw.response.flightroute)) return null;
   const route = raw.response.flightroute;
   const airlineObj = isRecord(route.airline) ? route.airline : null;
-  const airlineIata = asNonEmptyString(airlineObj?.iata)?.toUpperCase() ?? flightNumber.slice(0, 2);
-  const airlineName = asNonEmptyString(airlineObj?.name);
+  const rawAirlineIata = asCode(airlineObj?.iata, 3);
+  const airlineIata =
+    rawAirlineIata && AIRLINE_IATA_RE.test(rawAirlineIata) ? rawAirlineIata : flightNumber.slice(0, 2);
+  const airlineName = asNonEmptyString(airlineObj?.name, MAX_AIRLINE_NAME_LEN);
   const origin = resolveAirport(route.origin, airports);
   const destination = resolveAirport(route.destination, airports);
   if (!origin && !destination) return null;
@@ -59,6 +74,43 @@ function parseAdsbdbBody(raw: unknown, flightNumber: string, airports: AirportIn
     destination,
     source: 'adsbdb',
   };
+}
+
+async function readBoundedJson(res: Response, maxBytes: number): Promise<unknown> {
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await res.body?.cancel();
+    throw new Error('response_too_large');
+  }
+  if (!res.body) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('response_too_large');
+    return JSON.parse(text) as unknown;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error('response_too_large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(merged)) as unknown;
 }
 
 /** Server-only route suggestion via api.adsbdb.com, with SQLite cache and daily UTC quota. */
@@ -156,7 +208,7 @@ export class AdsbdbLookup implements FlightLookup {
 
     let payload: unknown;
     try {
-      payload = await res.json();
+      payload = await readBoundedJson(res, MAX_ADSBDB_RESPONSE_BYTES);
     } catch {
       return { ok: false, reason: 'unavailable' };
     }

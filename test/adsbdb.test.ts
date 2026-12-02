@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AdsbdbLookup } from '../src/server/lookup/adsbdb.ts';
+import { AdsbdbLookup, MAX_ADSBDB_RESPONSE_BYTES } from '../src/server/lookup/adsbdb.ts';
 import { RequestQuota } from '../src/server/lookup/quota.ts';
 import { APP_VERSION } from '../src/server/version.ts';
 import type { RouteLookup } from '../src/shared/flights.ts';
@@ -128,6 +128,63 @@ describe('AdsbdbLookup', () => {
     const nextDay = await lookup.lookup('AF1234');
     expect(nextDay.ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects oversized response bodies (Content-Length or streamed) and bounds retained strings', async () => {
+    const { db, airports } = buildTestEnv();
+    const lookup = new AdsbdbLookup(db, airports, { now: () => NOW_MS });
+
+    // Oversized Content-Length header
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('{}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'Content-Length': String(MAX_ADSBDB_RESPONSE_BYTES + 1) },
+          }),
+      ),
+    );
+    expect(await lookup.lookup('AF200')).toEqual({ ok: false, reason: 'unavailable' });
+
+    // Oversized streamed body without Content-Length
+    const hugeBody = JSON.stringify({
+      response: {
+        flightroute: {
+          airline: { iata: 'AF', name: 'A'.repeat(MAX_ADSBDB_RESPONSE_BYTES + 128) },
+          origin: { iata_code: 'CDG' },
+          destination: { iata_code: 'JFK' },
+        },
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(hugeBody, { status: 200 })),
+    );
+    expect(await lookup.lookup('AF201')).toEqual({ ok: false, reason: 'unavailable' });
+    expect(await lookup.cached('AF201')).toBeNull();
+
+    // Long airline name is capped to 80 chars and invalid airline IATA falls back to flight prefix
+    const longName = 'Airlines '.repeat(20);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          response: {
+            flightroute: {
+              airline: { iata: 'INVALID_TOO_LONG', name: longName },
+              origin: { iata_code: 'CDG' },
+              destination: { iata_code: 'JFK' },
+            },
+          },
+        }),
+      ),
+    );
+    const bounded = await lookup.lookup('AF202');
+    expect(bounded.ok).toBe(true);
+    if (!bounded.ok) throw new Error('expected ok');
+    expect(bounded.route.airline.iata).toBe('AF');
+    expect(bounded.route.airline.name?.length).toBe(80);
   });
 
   it('wires GET /api/lookup/flight to AdsbdbLookup with 200, 404, and 503 responses', async () => {
