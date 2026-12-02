@@ -1,10 +1,13 @@
-import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { MeResponse } from '../shared/types.ts';
+import type { AirportIndex } from './airports.ts';
 import { authRoutes, requireSession } from './auth/routes.ts';
 import type { AuthStore } from './auth/store.ts';
 import type { WebAuthnService } from './auth/webauthn.ts';
 import type { Config } from './config.ts';
+import type { FlightRepo } from './flights/repo.ts';
+import { flightRoutes } from './flights/routes.ts';
 import {
   type AppEnv,
   clientIp,
@@ -16,30 +19,25 @@ import {
   securityHeaders,
 } from './http/middleware.ts';
 import type { Logger } from './logger.ts';
-
-const APP_VERSION = (() => {
-  try {
-    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
-      version?: string;
-    };
-    return pkg.version ?? '0.1.0';
-  } catch {
-    return '0.1.0';
-  }
-})();
+import type { FlightLookup } from './lookup/types.ts';
+import { APP_VERSION } from './version.ts';
 
 export interface AppDeps {
   config: Config;
   logger: Logger;
   store: AuthStore;
   webauthn: WebAuthnService;
+  repo: FlightRepo;
+  airports: AirportIndex;
+  lookup: FlightLookup;
   serveStatic: boolean;
   now?: () => number;
   authRateLimitMax?: number;
+  lookupRateLimitMax?: number;
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
-  const { config, logger, store, webauthn } = deps;
+  const { config, logger, store, webauthn, repo, airports, lookup } = deps;
   const now = deps.now ?? Date.now;
   const app = new Hono<AppEnv>();
 
@@ -50,8 +48,10 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.get('/healthz', (c) => c.json({ ok: true, version: APP_VERSION }));
 
   app.use('/api/*', noStore());
+  app.on('POST', '/api/*', requireJsonOrigin(config.origin));
+  app.on('DELETE', '/api/*', requireJsonOrigin(config.origin, { json: false }));
+  app.use('/api/*', bodyLimit({ maxSize: 8192, onError: (c) => c.json({ error: 'payload_too_large' }, 413) }));
   app.use('/api/auth/*', rateLimit({ name: 'auth', windowMs: 5 * 60_000, max: deps.authRateLimitMax ?? 20, now }));
-  app.on('POST', '/api/auth/*', requireJsonOrigin(config.origin));
   app.route('/api/auth', authRoutes({ config, store, webauthn, now }));
 
   const protectedApi = new Hono<AppEnv>();
@@ -66,6 +66,16 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     };
     return c.json(body);
   });
+  protectedApi.route(
+    '/',
+    flightRoutes({
+      repo,
+      airports,
+      lookup,
+      now,
+      ...(deps.lookupRateLimitMax !== undefined ? { lookupRateLimitMax: deps.lookupRateLimitMax } : {}),
+    }),
+  );
   protectedApi.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', protectedApi);
 

@@ -35,6 +35,6 @@ run('api', process.execPath, ['--watch', 'src/server/main.ts'], {
   ORIGIN: process.env.ORIGIN ?? 'http://localhost:5173',
   RP_ID: process.env.RP_ID ?? 'localhost',
   SERVE_STATIC: 'false',
-  ...(mock ? { FLAPS_PROVIDER: 'fake' } : {}),
+  ...(mock ? { FLAPS_PROVIDER: 'fake', FLAPS_SEED_FAKE: '1' } : {}),
 });
 run('web', process.execPath, ['node_modules/vite/bin/vite.js']);

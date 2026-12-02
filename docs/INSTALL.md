@@ -54,6 +54,7 @@ reference for the remaining variables, all read by the server unless noted:
 | `STATIC_DIR` | `./dist/web` (`/app/dist/web` in the image, set by the `Dockerfile`) | Built web app served by the server when `SERVE_STATIC=true`; keep unset |
 | `SERVE_STATIC` | `true` | Serve the web app from the server process; `false` only with the Vite dev server (`npm run dev`) |
 | `FLAPS_DATA_DIR` | `./data` | Read by `docker-compose.yml` only, not by the app: host directory mounted as `/app/data`. The backup and rollback commands below assume the default |
+| `FLAPS_SEED_FAKE` | `0` | Development and demos only: with `FLAPS_PROVIDER=fake`, insert the 12 deterministic flights at startup (idempotent). Never set it in a real installation |
 | `FLAPS_NOW` | unset | Development and tests only: freezes the clock of the `fake` provider (ISO 8601 date, e.g. `2026-06-15T12:00:00.000Z`) for deterministic tests and screenshots. Never set it in a real installation |
 
 The container runs as the unprivileged `node` user (uid 1000). The data directory must be writable by it:

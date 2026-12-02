@@ -28,9 +28,11 @@ Useful commands:
 
 - `npm run lint` — Biome lint/format check + TypeScript strict typecheck
 - `npm test` — Vitest unit and server tests (runs on `FakeProvider`, no network)
+- `npm run test:coverage` — same suite with the `src/shared` line-coverage threshold (≥ 90 %)
 - `npm run check:privacy` — fails on personal data in tracked files (public IPs, private hosts, e-mails, paths, keys)
 - `npm run check:licenses` — verifies the full dependency tree against allowed licenses
 - `npm run build` — builds server (`dist/server`) and web app (`dist/web`)
+- `npm run airports:build` — regenerates `src/server/data/airports.json` from OurAirports and GeoNames (manual, see [docs/PROVIDERS.md](docs/PROVIDERS.md))
 
 ## Self-hosting
 

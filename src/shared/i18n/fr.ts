@@ -77,6 +77,7 @@ export const fr = {
       { name: 'OpenFreeMap / OpenStreetMap', license: 'ODbL' },
       { name: 'NOAA Aviation Weather', license: 'Domaine public' },
       { name: 'OurAirports', license: 'Domaine public' },
+      { name: 'GeoNames (fuseaux horaires)', license: 'CC BY 4.0' },
     ],
     logoutButton: 'Se déconnecter',
     logoutBusy: 'Déconnexion…',

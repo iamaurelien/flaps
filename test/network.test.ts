@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ALLOWED_HOSTS, NetworkAllowlistError, safeFetch } from '../src/server/net/allowlist.ts';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('network allowlist', () => {
+  it('matches the server allowlist documented in docs/PROVIDERS.md', () => {
+    const doc = readFileSync(new URL('../docs/PROVIDERS.md', import.meta.url), 'utf8');
+    const section = doc.split('## Server allowlist')[1]?.split('\n## ')[0] ?? '';
+    const hosts = [...section.matchAll(/`([a-z0-9.-]+\.[a-z]{2,})`/g)].map((m) => m[1] ?? '');
+    expect(hosts.sort()).toEqual([...ALLOWED_HOSTS].sort());
+  });
+
+  it('refuses any host outside the list without calling fetch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const url of ['https://example.com/', 'http://127.0.0.1:8791/', 'https://api.adsbdb.com/v0/callsign/AF1234']) {
+      await expect(safeFetch(url)).rejects.toBeInstanceOf(NetworkAllowlistError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('lets a listed host through but forbids redirects', async () => {
+    const mutable = ALLOWED_HOSTS as Set<string>;
+    mutable.add('api.adsbdb.com');
+    try {
+      const fetchMock = vi.fn(async () => new Response('ok'));
+      vi.stubGlobal('fetch', fetchMock);
+      const init = { headers: { accept: 'application/json' } };
+      await safeFetch('https://api.adsbdb.com/v0/callsign/AF1234', init);
+      expect(fetchMock).toHaveBeenCalledWith('https://api.adsbdb.com/v0/callsign/AF1234', {
+        ...init,
+        redirect: 'error',
+      });
+    } finally {
+      mutable.delete('api.adsbdb.com');
+    }
+  });
+});

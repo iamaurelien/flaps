@@ -16,6 +16,7 @@ export interface Config {
   sessionTtlDays: number;
   cookieSecure: boolean;
   provider: ProviderName;
+  seedFake: boolean;
   logLevel: LogLevel;
 }
 
@@ -150,6 +151,7 @@ export function loadConfig(env: Env = process.env): Config {
     sessionTtlDays: int(env, 'SESSION_TTL_DAYS', 30, 1, 400),
     cookieSecure,
     provider,
+    seedFake: bool(env, 'FLAPS_SEED_FAKE', false),
     logLevel,
   };
 }

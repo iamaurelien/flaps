@@ -1,0 +1,13 @@
+/** Every runtime outbound host. `test/network.test.ts` fails if docs/PROVIDERS.md and this list diverge. */
+export const ALLOWED_HOSTS: ReadonlySet<string> = new Set();
+
+export class NetworkAllowlistError extends Error {
+  override name = 'NetworkAllowlistError';
+}
+
+/** The only way the server calls the network; refuses any host outside ALLOWED_HOSTS, including via redirects. */
+export async function safeFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const host = new URL(url).hostname.toLowerCase();
+  if (!ALLOWED_HOSTS.has(host)) throw new NetworkAllowlistError(`blocked outbound host: ${host}`);
+  return fetch(url, { redirect: 'error', ...init });
+}
