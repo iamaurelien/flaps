@@ -101,6 +101,7 @@ export const fr = {
       '2': 'Deux jours après (+2)',
     },
     previewLabel: 'Aperçu du vol',
+    previewArrivalPrefix: 'Arrivée',
     submitButton: 'Enregistrer le vol',
     submitBusy: 'Enregistrement…',
     errors: {

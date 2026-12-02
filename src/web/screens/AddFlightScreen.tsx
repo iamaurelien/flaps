@@ -194,7 +194,7 @@ export function AddFlightScreen({ onFlightAdded }: AddFlightScreenProps) {
     const offsetBadge = formatDayOffsetBadge(arr.dayOffset);
     const durStr = formatDurationMs(arr.utcMs - dep.utcMs);
     return {
-      text: `Arrivée ${arrDateStr}${offsetBadge ? ` (${offsetBadge})` : ''} · ${durStr} · ${formatDistanceKm(km)}`,
+      text: `${fr.addFlight.previewArrivalPrefix} ${arrDateStr}${offsetBadge ? ` (${offsetBadge})` : ''} · ${durStr} · ${formatDistanceKm(km)}`,
     };
   }, [originRef, destRef, date, depTime, arrTime, dayOffset]);
 
