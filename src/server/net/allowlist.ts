@@ -9,5 +9,5 @@ export class NetworkAllowlistError extends Error {
 export async function safeFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const host = new URL(url).hostname.toLowerCase();
   if (!ALLOWED_HOSTS.has(host)) throw new NetworkAllowlistError(`blocked outbound host: ${host}`);
-  return fetch(url, { redirect: 'error', ...init });
+  return fetch(url, { ...init, redirect: 'error' });
 }

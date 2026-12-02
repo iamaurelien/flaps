@@ -21,13 +21,13 @@ describe('network allowlist', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('lets a listed host through but forbids redirects', async () => {
+  it('lets a listed host through and refuses redirect overrides', async () => {
     const mutable = ALLOWED_HOSTS as Set<string>;
     mutable.add('api.adsbdb.com');
     try {
       const fetchMock = vi.fn(async () => new Response('ok'));
       vi.stubGlobal('fetch', fetchMock);
-      const init = { headers: { accept: 'application/json' } };
+      const init: RequestInit = { headers: { accept: 'application/json' }, redirect: 'follow' };
       await safeFetch('https://api.adsbdb.com/v0/callsign/AF1234', init);
       expect(fetchMock).toHaveBeenCalledWith('https://api.adsbdb.com/v0/callsign/AF1234', {
         ...init,
