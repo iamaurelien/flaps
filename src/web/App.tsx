@@ -116,8 +116,8 @@ export function App() {
     return (
       <main id="main-content" class="app-shell" aria-busy="true">
         <div class="sheet" role="status" aria-live="polite">
-          <div class="skeleton-block" style={{ width: '40%' }} />
-          <div class="skeleton-block" style={{ width: '75%' }} />
+          <div class="skeleton-block skeleton-block--short" />
+          <div class="skeleton-block skeleton-block--wide" />
           <span class="sr-only">{fr.app.loading}</span>
         </div>
         {error && (

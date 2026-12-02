@@ -379,6 +379,14 @@
   background: var(--elevated);
 }
 
+.skeleton-block--short {
+  width: 40%;
+}
+
+.skeleton-block--wide {
+  width: 75%;
+}
+
 /* Bottom TabBar */
 .tabbar {
   position: fixed;
