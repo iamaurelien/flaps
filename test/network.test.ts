@@ -21,6 +21,15 @@ describe('network allowlist', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('refuses non-https schemes even for an allowlisted host without calling fetch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const url of ['http://api.adsbdb.com/v0/callsign/AF1234', 'file:///etc/passwd']) {
+      await expect(safeFetch(url)).rejects.toBeInstanceOf(NetworkAllowlistError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('lets a listed host through and refuses redirect overrides', async () => {
     const fetchMock = vi.fn(async () => new Response('ok'));
     vi.stubGlobal('fetch', fetchMock);
