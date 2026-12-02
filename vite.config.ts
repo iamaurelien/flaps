@@ -12,6 +12,7 @@ export default defineConfig({
   build: {
     outDir: r('./dist/web'),
     emptyOutDir: true,
+    manifest: true,
     sourcemap: true,
     assetsInlineLimit: 0,
   },

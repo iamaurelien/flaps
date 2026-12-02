@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Flaps">
+  <rect width="512" height="512" rx="96" fill="#0C0F13" />
+  <rect x="44" y="44" width="424" height="424" rx="56" fill="#141920" stroke="#27303C" stroke-width="8" />
+  <rect x="76" y="76" width="360" height="360" rx="32" fill="#10141A" stroke="#27303C" stroke-width="4" />
+  <!-- Geometric split-flap F monogram -->
+  <path d="M168 136h184v48H224v54h104v44H224v94h-56V136Z" fill="#EDF1F5" />
+  <!-- Avionics cyan PFD accent indicator -->
+  <rect x="292" y="332" width="60" height="44" rx="8" fill="#34C0D2" />
+  <!-- Mechanical split-flap center seam -->
+  <rect x="78" y="254" width="356" height="6" fill="#06080B" />
+  <rect x="78" y="260" width="356" height="2" fill="#27303C" opacity="0.6" />
+</svg>

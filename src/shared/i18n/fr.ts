@@ -4,6 +4,8 @@ export const fr = {
     tagline: 'Suivi de vols personnel',
     loading: 'Chargement…',
     skipToContent: 'Aller au contenu',
+    updateAvailable: 'Mise à jour disponible',
+    updateAction: 'Recharger',
   },
   nav: {
     label: 'Navigation principale',

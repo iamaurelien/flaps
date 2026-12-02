@@ -22,6 +22,7 @@ export function contentSecurityPolicy(): string {
     "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self'",
+    "worker-src 'self'",
     "manifest-src 'self'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -173,10 +174,36 @@ export function mountStatic(app: Hono<AppEnv>, staticDir: string): void {
   const root = resolve(staticDir);
   const assets = serveStatic({ root });
   const index = serveStatic({ root, path: 'index.html' });
+  const sw = serveStatic({ root, path: 'sw.js' });
+  const manifest = serveStatic({ root, path: 'manifest.webmanifest' });
 
   app.get('/assets/*', async (c, next) => {
     const res = await assets(c, next);
     if (res?.ok) res.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    return res;
+  });
+
+  app.get('/sw.js', async (c, next) => {
+    const res = await sw(c, next);
+    if (res?.ok) {
+      res.headers.set('Cache-Control', 'no-cache');
+      res.headers.set('Content-Type', 'text/javascript; charset=utf-8');
+    }
+    return res;
+  });
+
+  app.get('/manifest.webmanifest', async (c, next) => {
+    const res = await manifest(c, next);
+    if (res?.ok) {
+      res.headers.set('Cache-Control', 'public, max-age=300');
+      res.headers.set('Content-Type', 'application/manifest+json; charset=utf-8');
+    }
+    return res;
+  });
+
+  app.get('/icons/*', async (c, next) => {
+    const res = await assets(c, next);
+    if (res?.ok) res.headers.set('Cache-Control', 'public, max-age=86400');
     return res;
   });
 
