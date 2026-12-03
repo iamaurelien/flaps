@@ -295,7 +295,7 @@ function analyzeTrace(rawJson: string): RunResult {
     const ms = e.dur / 1000;
     if (e.name === 'FireAnimationFrame') {
       if (ms > maxFireAnimationFrameMs) maxFireAnimationFrameMs = ms;
-      if (rafTs !== null) deltas.push(e.ts - rafTs);
+      if (rafTs !== null) deltas.push((e.ts - rafTs) / 1000);
       rafTs = e.ts;
     }
     if (e.name === 'RunTask' && ms > maxRunTaskMs) maxRunTaskMs = ms;
@@ -362,7 +362,8 @@ async function runScenario(
     await page.waitForTimeout(1600);
   } else {
     await page.evaluate(
-      `document.querySelector('.globe-canvas').__flapsGlobe.map.flyTo({ center: [-35, 45], zoom: 2.2, duration: 1500 })`,
+      // Returns true: returning the MapLibre Map object would make Playwright serialize its whole graph.
+      `(() => { document.querySelector('.globe-canvas').__flapsGlobe.map.flyTo({ center: [-35, 45], zoom: 2.2, duration: 1500 }); return true; })()`,
     );
     await page.waitForTimeout(1600);
   }
