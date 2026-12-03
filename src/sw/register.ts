@@ -20,7 +20,7 @@ export function registerServiceWorker(onUpdateAvailable: (handle: SwUpdateHandle
     });
   };
 
-  window.addEventListener('load', () => {
+  const register = (): void => {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((reg) => {
@@ -40,5 +40,9 @@ export function registerServiceWorker(onUpdateAvailable: (handle: SwUpdateHandle
       .catch(() => {
         // Ignore registration errors in unsupported contexts.
       });
-  });
+  };
+
+  // Called from a mount effect, which can run after `load` has already fired: a late `load` listener would never run.
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register, { once: true });
 }
