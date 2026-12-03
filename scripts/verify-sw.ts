@@ -6,7 +6,11 @@ import { gzipSync } from 'node:zlib';
 
 export interface ViteManifestEntry {
   file: string;
+  name?: string;
+  src?: string;
   isEntry?: boolean;
+  isDynamicEntry?: boolean;
+  isWorker?: boolean;
   imports?: string[];
   dynamicImports?: string[];
   css?: string[];
@@ -17,6 +21,8 @@ const DIST_DIR = resolve('dist/web');
 const SW_PATH = join(DIST_DIR, 'sw.js');
 const MANIFEST_PATH = join(DIST_DIR, '.vite', 'manifest.json');
 const MAX_INITIAL_JS_GZIP_BYTES = 150 * 1024;
+const MAX_GLOBE_CHUNK_GZIP_BYTES = 450 * 1024;
+const MAX_WORKER_GZIP_BYTES = 175 * 1024;
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`verify-sw failed: ${msg}`);
@@ -53,6 +59,33 @@ export function measureInitialJsGzip(distDir: string, manifest: Record<string, V
     totalGzip += gz.length;
   }
   return totalGzip;
+}
+
+export function collectDynamicChunkJsFiles(manifest: Record<string, ViteManifestEntry>): string[] {
+  const initialSet = new Set(collectInitialJsFiles(manifest));
+  const visited = new Set<string>();
+  const jsFiles = new Set<string>();
+  const visit = (key: string): void => {
+    if (visited.has(key)) return;
+    visited.add(key);
+    const entry = manifest[key];
+    if (!entry) return;
+    if (entry.file.endsWith('.js') && !initialSet.has(entry.file)) jsFiles.add(entry.file);
+    for (const imp of entry.imports ?? []) visit(imp);
+  };
+  for (const [key, entry] of Object.entries(manifest)) if (entry.isDynamicEntry) visit(key);
+  return [...jsFiles].sort();
+}
+
+export function collectWorkerJsFiles(manifest: Record<string, ViteManifestEntry>): string[] {
+  return Object.entries(manifest)
+    .filter(([k, e]) => e.file.endsWith('.js') && (e.isWorker || k.includes('worker') || e.file.includes('worker')))
+    .map(([, e]) => e.file)
+    .sort();
+}
+
+export function measureFilesGzip(distDir: string, relFiles: readonly string[]): number {
+  return relFiles.reduce((sum, f) => sum + gzipSync(readFileSync(join(distDir, f))).length, 0);
 }
 
 function collectExpectedUrls(manifest: Record<string, ViteManifestEntry>): string[] {
@@ -152,6 +185,8 @@ async function verifySwBehavior(swSource: string, expectedUrls: readonly string[
   }
   for (const url of cachedUrls) {
     assert(!url.startsWith('/api') && url !== '/healthz', `forbidden API URL in precache: ${url}`);
+    assert(url.startsWith('/') && !/^https?:\/\//i.test(url), `cross-origin URL forbidden in precache: ${url}`);
+    assert(!url.includes('/planet'), `tile URL forbidden in precache: ${url}`);
   }
 
   // 2. Verify /api/* and /healthz are completely bypassed.
@@ -199,8 +234,19 @@ async function main(): Promise<void> {
   await verifySwBehavior(swSource, expectedUrls);
   const jsGzipBytes = checkInitialJsBundle(manifest);
 
+  for (const f of collectInitialJsFiles(manifest)) {
+    assert(!/maplibre|globe/i.test(f), `globe chunk in initial JS: ${f}`);
+  }
+  const dynamicFiles = collectDynamicChunkJsFiles(manifest);
+  const workerFiles = collectWorkerJsFiles(manifest);
+  assert(dynamicFiles.length > 0 && workerFiles.length > 0, 'missing lazy globe or worker chunk in manifest');
+  const globeGzip = measureFilesGzip(DIST_DIR, dynamicFiles);
+  const workerGzip = measureFilesGzip(DIST_DIR, workerFiles);
+  assert(globeGzip <= MAX_GLOBE_CHUNK_GZIP_BYTES, `globe chunk ${globeGzip}B > ${MAX_GLOBE_CHUNK_GZIP_BYTES}B`);
+  assert(workerGzip <= MAX_WORKER_GZIP_BYTES, `worker ${workerGzip}B > ${MAX_WORKER_GZIP_BYTES}B`);
+
   process.stdout.write(
-    `SW verification passed (${expectedUrls.length} precached URLs, 0 /api cached, offline shell OK, initial JS ${(jsGzipBytes / 1024).toFixed(2)} KiB gzip).\n`,
+    `SW verification passed (${expectedUrls.length} precached URLs, 0 /api cached, offline shell OK, initial JS ${(jsGzipBytes / 1024).toFixed(2)} KiB gzip, globe chunk ${(globeGzip / 1024).toFixed(2)} KiB gzip, worker ${(workerGzip / 1024).toFixed(2)} KiB gzip).\n`,
   );
 }
 

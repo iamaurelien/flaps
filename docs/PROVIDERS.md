@@ -14,11 +14,22 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   persistent quota of 400 requests per UTC day checked before every call. The result is only a
   suggestion: the user confirms origin and destination before saving the flight.
 
-## Planned (J3–J4, not yet allowed)
+## Browser allowlist
+
+- `tiles.openfreemap.org` — OpenFreeMap vector tiles (OpenMapTiles schema, ODbL / CC-BY), fetched directly
+  by the browser from `/planet` (TileJSON) and `/planet/*` (vector tiles). No API key, no cookies
+  (`credentials: 'omit'`), no `Referer` header (`referrerPolicy: 'no-referrer'`), and no flight data are
+  sent. OpenFreeMap sees the client IP address, User-Agent, and requested `z/x/y` tile coordinates
+  (geographic precision bounded by `maxZoom: 6`, roughly 600 km). Glyphs and sprites are not used and remain
+  blocked by CSP. The browser HTTP cache retains tiles according to their `Cache-Control` (`max-age`)
+  headers; the Service Worker bypasses cross-origin tile requests and never stores them in Cache Storage.
+  Chromium may send NEL (Network Error Logging / `Report-To`) failure reports to the CDN (Cloudflare)
+  outside CSP control; Safari does not implement NEL.
+
+## Planned (J4, not yet allowed)
 
 - adsb.lol (J4, ODbL) — primary ADS-B feed (`FLAPS_PROVIDER=adsblol`)
 - aviationweather.gov (J4, NOAA) — METAR/TAF via the server proxy
-- tiles.openfreemap.org (J3, browser) — OpenFreeMap vector tiles, credited in the app
 
 ## Manual data generation (never in CI, never at runtime)
 

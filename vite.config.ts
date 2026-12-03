@@ -9,6 +9,9 @@ const API_TARGET = `http://127.0.0.1:${process.env.PORT ?? '8791'}`;
 export default defineConfig({
   root: r('./src/web'),
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+  worker: {
+    format: 'es',
+  },
   build: {
     outDir: r('./dist/web'),
     emptyOutDir: true,

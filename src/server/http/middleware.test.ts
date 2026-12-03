@@ -28,11 +28,26 @@ describe('HTTP middleware PWA headers & CSP', () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('includes worker-src and manifest-src self in CSP', () => {
+  it('matches the exact strict CSP without blob, wildcard or unsafe directives', () => {
     const csp = contentSecurityPolicy();
-    expect(csp).toContain("worker-src 'self'");
-    expect(csp).toContain("manifest-src 'self'");
-    expect(csp).toContain("script-src 'self'");
+    expect(csp).toBe(
+      [
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "img-src 'self' data:",
+        "font-src 'self'",
+        "connect-src 'self' https://tiles.openfreemap.org/planet https://tiles.openfreemap.org/planet/",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; '),
+    );
+    expect(csp).not.toContain('blob:');
+    expect(csp).not.toContain('*');
+    expect(csp).not.toContain('unsafe');
   });
 
   it('serves /sw.js with Cache-Control: no-cache', async () => {

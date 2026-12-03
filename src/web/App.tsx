@@ -15,6 +15,7 @@ import { navigate, useRoute } from './router.ts';
 import { AddFlightScreen } from './screens/AddFlightScreen.tsx';
 import { AuthScreen } from './screens/AuthScreen.tsx';
 import { type AddedFlightNotice, FlightsScreen } from './screens/FlightsScreen.tsx';
+import { GlobeScreen } from './screens/GlobeScreen.tsx';
 import { PlaceholderScreen } from './screens/PlaceholderScreen.tsx';
 import { SettingsScreen } from './screens/SettingsScreen.tsx';
 import { getStoredTheme, setThemePreference, type ThemePreference } from './theme.ts';
@@ -142,7 +143,7 @@ export function App() {
       <button type="button" class="skip-link" onClick={() => document.getElementById('main-content')?.focus()}>
         {fr.app.skipToContent}
       </button>
-      <main id="main-content" class="app-shell" tabIndex={-1}>
+      <main id="main-content" class={route === 'globe' ? 'app-shell app-shell--bleed' : 'app-shell'} tabIndex={-1}>
         {swUpdate && (
           <div class="update-banner" role="status" aria-live="polite">
             <span class="update-banner-text">{fr.app.updateAvailable}</span>
@@ -158,14 +159,7 @@ export function App() {
         )}
         {route === 'flights' && <FlightsScreen addedNotice={addedNotice} onClearNotice={() => setAddedNotice(null)} />}
         {route === 'flights-new' && <AddFlightScreen onFlightAdded={handleFlightAdded} />}
-        {route === 'globe' && (
-          <PlaceholderScreen
-            title={fr.globe.title}
-            flapCode={fr.globe.flapCode}
-            milestone={fr.globe.milestone}
-            body={fr.globe.body}
-          />
-        )}
+        {route === 'globe' && <GlobeScreen />}
         {route === 'passport' && (
           <PlaceholderScreen
             title={fr.passport.title}

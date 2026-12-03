@@ -18,6 +18,8 @@ Accent unique : **Cyan avionique PFD** (`#34C0D2` sombre / `#0B6B79` clair), iss
 | `--border` / `--border-strong` | `#27303C` / `#3B4758` | `#D5D2C8` / `#9E9A8E` |
 | `--accent` / `--accent-ink` | `#34C0D2` / `#061316` | `#0B6B79` / `#FFFFFF` |
 | `--status-ontime` / `--status-delayed` / `--status-cancelled` | `#34C285` / `#E6A835` / `#F26B63` | `#147249` / `#8A5500` / `#BE2B25` |
+| `--globe-land` / `--globe-ocean` / `--globe-ice` / `--globe-boundary` | `#19202A` / `#0E1319` / `#232C38` / `#2C3644` | `#FFFFFF` / `#DDE2E0` / `#F4F6F5` / `#C4C0B4` |
+| `--globe-arc-upcoming` / `--globe-arc-past` / `--globe-arc-active` / `--globe-arc-selected` | `--accent` / `--text-muted` / `--accent` / `--text-primary` | `--accent` / `--text-muted` / `--accent` / `--text-primary` |
 
 Thème par défaut via `prefers-color-scheme`, surcharge `data-theme` sur `<html>` persistée dans `localStorage('flaps:theme')` (`system` | `dark` | `light`), `color-scheme` et `<meta name="theme-color">` synchronisés en JS (zéro script inline, CSP `'self'`).
 

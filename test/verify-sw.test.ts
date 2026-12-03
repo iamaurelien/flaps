@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { collectInitialJsFiles, measureInitialJsGzip, type ViteManifestEntry } from '../scripts/verify-sw.ts';
+import {
+  collectDynamicChunkJsFiles,
+  collectInitialJsFiles,
+  collectWorkerJsFiles,
+  measureFilesGzip,
+  measureInitialJsGzip,
+  type ViteManifestEntry,
+} from '../scripts/verify-sw.ts';
 
 describe('verify-sw initial JS measurement', () => {
   it('includes entry chunks and static imports while excluding dynamic imports', () => {
@@ -58,6 +65,26 @@ describe('verify-sw initial JS measurement', () => {
       const gzipBytes = measureInitialJsGzip(tmpDir, manifest);
       expect(gzipBytes).toBeGreaterThan(0);
       expect(gzipBytes).toBeLessThan(200);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('collects lazy dynamic chunks (excluding initial) and worker chunks separately', () => {
+    const manifest: Record<string, ViteManifestEntry> = {
+      'index.html': { file: 'assets/index.js', isEntry: true, imports: ['_s.js'], dynamicImports: ['globe/map.ts'] },
+      '_s.js': { file: 'assets/shared.js' },
+      'globe/map.ts': { file: 'assets/map.js', isDynamicEntry: true, imports: ['_s.js', '_ml.js'] },
+      '_ml.js': { file: 'assets/maplibre.js' },
+      'assets/worker.js': { file: 'assets/worker.js', isWorker: true },
+    };
+    expect(collectDynamicChunkJsFiles(manifest)).toEqual(['assets/map.js', 'assets/maplibre.js']);
+    expect(collectWorkerJsFiles(manifest)).toEqual(['assets/worker.js']);
+    const tmpDir = mkdtempSync(join(tmpdir(), 'flaps-dyn-'));
+    try {
+      mkdirSync(join(tmpDir, 'assets'), { recursive: true });
+      writeFileSync(join(tmpDir, 'assets', 'map.js'), 'export const a = 1;');
+      expect(measureFilesGzip(tmpDir, ['assets/map.js'])).toBeGreaterThan(0);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

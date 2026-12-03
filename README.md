@@ -8,6 +8,11 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 
 **Data:** free sources only, no API key: ADS-B community feeds (adsb.lol, airplanes.live, OpenSky), NOAA aviation weather, adsbdb, OurAirports, OpenFreeMap / OpenStreetMap. Credits are shown in the app.
 
+## Data sent to third parties
+
+- **OpenFreeMap (`tiles.openfreemap.org`, from the browser, Globe tab only):** vector tiles for the 3D globe (`/planet` and `/planet/*`). Sent without cookies, `Referer` or flight data; the CDN sees your IP, User-Agent and requested `z/x/y` tiles (zoom capped at 6). Chromium may emit NEL reports to Cloudflare; Safari does not. See [docs/PROVIDERS.md](docs/PROVIDERS.md).
+- **adsbdb (`api.adsbdb.com`, from the server, optional):** route suggestion on flight add when `FLAPS_PROVIDER` is not `fake`, cached in SQLite and quota-capped at 400 requests/day.
+
 ## Local development
 
 Requirements: Node.js 24+ and npm.
