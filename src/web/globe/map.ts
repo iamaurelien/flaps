@@ -99,10 +99,20 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     return true;
   };
 
+  // Without tiles the sphere is a flat disc: paint it as ocean so it stays readable on the page
+  // background in both themes (light land on light bg was 1.02:1).
+  const setBasemapUnavailable = (unavailable: boolean): void => {
+    if (destroyed) return;
+    const palette = readGlobePalette();
+    basemapAttached = !unavailable;
+    applyGlobePalette(map, palette, unavailable ? palette.ocean : palette.land);
+    callbacks.onBasemapUnavailable?.(unavailable);
+  };
+
   const attachBasemap = async (): Promise<void> => {
     if (destroyed || basemapAttached) return;
     if (navigator.onLine === false) {
-      callbacks.onBasemapUnavailable?.(true);
+      setBasemapUnavailable(true);
       return;
     }
     try {
@@ -111,10 +121,9 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
       map.addSource('omt', { type: 'vector', tiles: src.tiles, minzoom: src.minzoom, maxzoom: src.maxzoom });
       const beforeId = map.getLayer(ARCS_PAST_LAYER) ? ARCS_PAST_LAYER : undefined;
       for (const layer of buildBasemapLayers(readGlobePalette())) map.addLayer(layer, beforeId);
-      basemapAttached = true;
-      callbacks.onBasemapUnavailable?.(false);
+      setBasemapUnavailable(false);
     } catch {
-      if (!destroyed) callbacks.onBasemapUnavailable?.(true);
+      setBasemapUnavailable(true);
     }
   };
 
@@ -132,7 +141,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     void attachBasemap();
   });
   map.on('error', () => {
-    if (!destroyed && navigator.onLine === false) callbacks.onBasemapUnavailable?.(true);
+    if (navigator.onLine === false) setBasemapUnavailable(true);
   });
 
   map.on('click', ARCS_HIT_LAYER, (e) => {
@@ -145,14 +154,16 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   });
 
   const syncPalette = () => {
-    if (!destroyed && map.isStyleLoaded()) applyGlobePalette(map, readGlobePalette());
+    if (destroyed || !map.isStyleLoaded()) return;
+    const palette = readGlobePalette();
+    applyGlobePalette(map, palette, basemapAttached ? palette.land : palette.ocean);
   };
   const themeObserver = new MutationObserver(syncPalette);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const mq = window.matchMedia('(prefers-color-scheme: light)');
   mq.addEventListener('change', syncPalette);
 
-  const onOffline = () => callbacks.onBasemapUnavailable?.(true);
+  const onOffline = () => setBasemapUnavailable(true);
   const onOnline = () => (basemapAttached ? callbacks.onBasemapUnavailable?.(false) : void attachBasemap());
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);

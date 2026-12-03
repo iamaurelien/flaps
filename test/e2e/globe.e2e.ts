@@ -219,6 +219,29 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     assert.ok(bannerText?.includes('Fond de carte indisponible hors ligne'), `banner text: ${bannerText}`);
     assert.equal(await offPage.locator('canvas.maplibregl-canvas').count(), 1);
 
+    // Solid sphere (no `omt` source) keeps 11 arcs in the style and is painted with the ocean token
+    // in both themes, so it stays readable on the page background.
+    const sphere = await offPage.evaluate<{ dark: string[]; light: string[]; arcCount: number; omt: boolean }>(
+      `(async () => {
+        const map = document.querySelector('.globe-canvas').__flapsGlobe.map;
+        const read = () => [
+          map.getPaintProperty('land-bg', 'background-color'),
+          getComputedStyle(document.documentElement).getPropertyValue('--globe-ocean').trim(),
+        ];
+        const dark = read();
+        document.documentElement.dataset.theme = 'light';
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const light = read();
+        delete document.documentElement.dataset.theme;
+        return { dark, light, arcCount: document.querySelector('.globe-canvas').__flapsGlobe.getArcsData().features.length, omt: Boolean(map.getSource('omt')) };
+      })()`,
+    );
+    assert.equal(sphere.omt, false, 'offline: no tile source');
+    assert.equal(sphere.arcCount, 11, 'offline: 11 arcs still rendered on the solid sphere');
+    assert.deepEqual(sphere.dark, [sphere.dark[1], sphere.dark[1]], `dark sphere = ocean token: ${sphere.dark}`);
+    assert.deepEqual(sphere.light, [sphere.light[1], sphere.light[1]], `light sphere = ocean token: ${sphere.light}`);
+    assert.notEqual(sphere.dark[0], sphere.light[0], 'sphere colour follows the theme');
+
     // Go back online to load flights, then offline again: globe keeps 11 arcs rendered with offline banner
     await offCtx.setOffline(false);
     await offPage.getByRole('link', { name: 'Vols' }).click();

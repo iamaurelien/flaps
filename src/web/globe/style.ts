@@ -78,9 +78,14 @@ export function arcUpcomingColorExpr(palette: GlobePalette): unknown[] {
   ];
 }
 
-export function applyGlobePalette(map: PaintableMap, palette: GlobePalette): void {
+/**
+ * Repaints every themed layer in place (theme switch: never `setStyle`).
+ * `sphere` is the solid-sphere colour shown while the basemap is unavailable (ocean, so the globe
+ * stays readable on the page background in both themes); with tiles it is the land colour.
+ */
+export function applyGlobePalette(map: PaintableMap, palette: GlobePalette, sphere: string = palette.land): void {
   const props: ReadonlyArray<readonly [string, string, unknown]> = [
-    ['land-bg', 'background-color', palette.land],
+    ['land-bg', 'background-color', sphere],
     ['water', 'fill-color', palette.ocean],
     ['landcover-ice', 'fill-color', palette.ice],
     ['boundary-country', 'line-color', palette.boundary],
