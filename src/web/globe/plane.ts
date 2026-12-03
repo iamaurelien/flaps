@@ -8,6 +8,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const REFRESH_MS = 30_000;
 /** Latitude step (degrees) used to find where north points on screen. */
 const NORTH_PROBE_DEG = 0.5;
+/** Below this change (degrees) the icon is not touched: no style write, no style recalc. */
+const NORTH_EPSILON_DEG = 0.25;
 
 export interface PlaneSnapshot {
   flightId: string;
@@ -69,11 +71,31 @@ export function createPlaneController(
   const planes = new Map<string, PlaneEntry>();
   let list: FlightList | null = null;
 
+  // North correction only depends on the camera. It is recomputed at most once per frame while the map
+  // moves, written only when it changes visibly, and the `move` listener exists only while a plane is shown.
+  let correctionFrame = 0;
+  let listening = false;
   const syncCorrection = () => {
+    correctionFrame = 0;
     for (const plane of planes.values()) {
       const [lon, lat] = plane.progress.position;
-      plane.correction = screenNorthAngle(map, lon, lat);
-      plane.icon.style.setProperty('--north-correction', `${plane.correction.toFixed(2)}deg`);
+      const next = screenNorthAngle(map, lon, lat);
+      if (Math.abs(next - plane.correction) < NORTH_EPSILON_DEG && plane.icon.style.length > 0) continue;
+      plane.correction = next;
+      plane.icon.style.setProperty('--north-correction', `${next.toFixed(1)}deg`);
+    }
+  };
+  const onMove = () => {
+    if (correctionFrame === 0) correctionFrame = requestAnimationFrame(syncCorrection);
+  };
+  const setListening = (on: boolean) => {
+    if (on === listening) return;
+    listening = on;
+    if (on) map.on('move', onMove);
+    else {
+      map.off('move', onMove);
+      cancelAnimationFrame(correctionFrame);
+      correctionFrame = 0;
     }
   };
 
@@ -112,18 +134,23 @@ export function createPlaneController(
         planes.set(id, plane);
       }
       plane.progress = progress;
-      plane.marker.setLngLat(progress.position as [number, number]);
-      plane.marker.setRotation(progress.headingDeg);
+      // Position and heading change by a fraction of a degree per 30 s tick: skip no-op marker updates.
+      const [lon, lat] = progress.position;
+      const at = plane.marker.getLngLat();
+      if (Math.abs(at.lng - lon) > 1e-4 || Math.abs(at.lat - lat) > 1e-4) plane.marker.setLngLat([lon, lat]);
+      if (Math.abs(plane.marker.getRotation() - progress.headingDeg) > 0.05)
+        plane.marker.setRotation(progress.headingDeg);
     }
+    setListening(planes.size > 0);
     syncCorrection();
   };
 
+  // Progress is recomputed every 30 s (and when the tab becomes visible again), never per frame.
   const onVisible = () => {
-    if (!document.hidden) refresh();
+    if (!document.hidden && planes.size + (list?.upcoming.some((f) => f.status === 'active') ? 1 : 0) > 0) refresh();
   };
   const timer = window.setInterval(onVisible, REFRESH_MS);
   document.addEventListener('visibilitychange', onVisible);
-  map.on('move', syncCorrection);
 
   return {
     setFlights: (next) => {
@@ -140,7 +167,7 @@ export function createPlaneController(
     destroy: () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
-      map.off('move', syncCorrection);
+      setListening(false);
       for (const plane of planes.values()) plane.marker.remove();
       planes.clear();
     },

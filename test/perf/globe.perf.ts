@@ -26,8 +26,16 @@ const TRACE_OUT = resolve('artifacts/perf/globe-trace.json');
 const CONTROL_TRACE_OUT = resolve('artifacts/perf/globe-trace-control.json');
 const CPU_RATES = [4, 2] as const;
 const RUNS = 3;
-/** Software-WebGL trace gate: the 200-arc run may not exceed the `main` baseline by more than this ratio. */
+/**
+ * Software-WebGL trace gate (CI): the MEDIAN of this branch's 3 runs must stay within +15 % of the median of
+ * `main`'s 3 runs, measured in the same job with the same protocol. Median, not best-of-3: on a shared runner
+ * identical `main` code gave 20.02 / 21.12 / 35.55 ms (run 47201052997), so the minimum compares two lucky draws.
+ * Checked twice: on the part of the scenario that `main` also runs (flyTo, drag, selections) and on the whole
+ * window including the J3c sheet phase.
+ */
 const TRACE_REGRESSION_RATIO = 1.15;
+/** Mark closing the part of the scenario shared with `main` (before the J3c sheet phase). */
+const COMMON_END_MARK = 'flaps-perf-common-end';
 const argValue = (name: string): string | undefined => {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : undefined;
@@ -218,6 +226,9 @@ interface RunResult {
   rafP95Ms: number;
   rafMaxMs: number;
   traceJson: string;
+  /** Same metrics restricted to the phase shared with `main` (up to COMMON_END_MARK). */
+  commonMaxBlockingMs: number;
+  commonRafCount: number;
 }
 
 function percentile(sorted: readonly number[], p: number): number {
@@ -227,10 +238,10 @@ function percentile(sorted: readonly number[], p: number): number {
 }
 
 /** Finds the `blink.user_timing` marks bounding the measured scenario (trace-clock µs). */
-function scenarioWindow(events: readonly TraceEvent[]): { start: number; end: number } {
+function scenarioWindow(events: readonly TraceEvent[], endMark = END_MARK): { start: number; end: number } {
   const ts = (name: string): number | undefined => events.find((e) => e.name === name && e.ph === 'I')?.ts;
   const start = ts(START_MARK);
-  const end = ts(END_MARK);
+  const end = ts(endMark);
   assert.ok(start !== undefined && end !== undefined && end > start, 'perf trace lacks scenario marks');
   return { start: start as number, end: end as number };
 }
@@ -246,6 +257,9 @@ function analyzeTrace(rawJson: string, own: OwnCodeMs): RunResult {
     }
   }
   const { start, end } = scenarioWindow(events);
+  const commonEnd = scenarioWindow(events, COMMON_END_MARK).end;
+  let commonMax = 0;
+  let commonRaf = 0;
   let maxFireAnimationFrameMs = 0;
   let maxRunTaskMs = 0;
   let maxAtMs = 0;
@@ -255,6 +269,10 @@ function analyzeTrace(rawJson: string, own: OwnCodeMs): RunResult {
     if (e.ph !== 'X' || typeof e.dur !== 'number' || typeof e.ts !== 'number') continue;
     if (!mainThreads.has(`${e.pid}:${e.tid}`) || e.ts < start || e.ts > end) continue;
     const ms = e.dur / 1000;
+    if (e.ts <= commonEnd && (e.name === 'FireAnimationFrame' || e.name === 'RunTask')) {
+      if (ms > commonMax) commonMax = ms;
+      if (e.name === 'FireAnimationFrame') commonRaf += 1;
+    }
     if (e.name === 'FireAnimationFrame') {
       if (ms > maxFireAnimationFrameMs) maxFireAnimationFrameMs = ms;
       if (rafTs !== null) deltas.push((e.ts - rafTs) / 1000);
@@ -279,6 +297,8 @@ function analyzeTrace(rawJson: string, own: OwnCodeMs): RunResult {
     rafP95Ms: Number(percentile(deltas, 95).toFixed(2)),
     rafMaxMs: Number((deltas[deltas.length - 1] ?? 0).toFixed(2)),
     traceJson: rawJson,
+    commonMaxBlockingMs: Number(commonMax.toFixed(2)),
+    commonRafCount: commonRaf,
   };
 }
 
@@ -364,6 +384,7 @@ async function runScenario(
       `(() => { const h = document.querySelector('.globe-canvas').__flapsGlobe; const f = h.getArcsData().features; for (let i = 0; i < 5; i++) h.selectFlight(f[i * 7].id); h.selectFlight(null); return true; })()`,
     );
   }
+  await page.evaluate(`performance.mark('${COMMON_END_MARK}')`);
   // J3c: open the flight sheet (preview, then open detent), then pan the map again with the sheet up.
   if (expectedArcs > 0 && WITH_SHEET) {
     await page.locator('.globe-plane').click();
@@ -392,10 +413,17 @@ async function runScenario(
 }
 
 function line(label: string, r: RunResult, cpuRate: number): string {
-  return `PERF ${label} @${cpuRate}x: maxBlocking=${r.maxBlockingMs}ms (FireAF=${r.maxFireAnimationFrameMs}ms, RunTask=${r.maxRunTaskMs}ms at +${r.maxAtMs}ms, own: apply=${r.applyMs}ms select=${r.selectMs}ms, rAF n=${r.rafCount} p50=${r.rafP50Ms}ms p95=${r.rafP95Ms}ms max=${r.rafMaxMs}ms)`;
+  return `PERF ${label} @${cpuRate}x: maxBlocking=${r.maxBlockingMs}ms (FireAF=${r.maxFireAnimationFrameMs}ms, RunTask=${r.maxRunTaskMs}ms at +${r.maxAtMs}ms, common=${r.commonMaxBlockingMs}ms/${r.commonRafCount} frames, own: apply=${r.applyMs}ms select=${r.selectMs}ms, rAF n=${r.rafCount} p50=${r.rafP50Ms}ms p95=${r.rafP95Ms}ms max=${r.rafMaxMs}ms)`;
 }
 
 /** Runs the scenario RUNS times and keeps the run with the smallest max main-thread task (least noisy). */
+let lastRuns: RunResult[] = [];
+const median = (xs: readonly number[]): number => {
+  const v = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? (v[mid] ?? 0) : ((v[mid - 1] ?? 0) + (v[mid] ?? 0)) / 2;
+};
+
 async function bestOf(
   browser: import('playwright').Browser,
   srv: Awaited<ReturnType<typeof startPerfServer>>,
@@ -410,6 +438,7 @@ async function bestOf(
     runs.push(res);
     process.stdout.write(`${line(`${label} run ${i + 1}/${RUNS}`, res, cpuRate)}\n`);
   }
+  lastRuns = runs;
   const fastest = runs.reduce((a, b) => (b.maxBlockingMs < a.maxBlockingMs ? b : a));
   // Own-code timings are wall-clock on a shared runner: keep each metric's noise floor over the runs.
   const best: RunResult = {
@@ -476,15 +505,14 @@ async function main(): Promise<void> {
         writeFileSync(
           emitPath,
           JSON.stringify({
-            maxBlockingMs: best.maxBlockingMs,
-            applyMs: best.applyMs,
-            selectMs: best.selectMs,
+            runsMaxBlockingMs: lastRuns.map((r) => r.maxBlockingMs),
+            medianMaxBlockingMs: median(lastRuns.map((r) => r.maxBlockingMs)),
             cpuRate,
           }),
           'utf8',
         );
         process.stdout.write(
-          `PERF baseline emitted: maxBlocking=${best.maxBlockingMs}ms @${cpuRate}x -> ${emitPath}\n`,
+          `PERF baseline emitted: median maxBlocking=${median(lastRuns.map((r) => r.maxBlockingMs))}ms @${cpuRate}x -> ${emitPath}\n`,
         );
         return;
       }
@@ -494,16 +522,20 @@ async function main(): Promise<void> {
       assert.ok(best.applyMs <= MAX_BLOCKING_MS, `arcs apply took ${best.applyMs}ms (> ${MAX_BLOCKING_MS}ms)`);
       assert.ok(best.selectMs <= MAX_BLOCKING_MS, `arc selection took ${best.selectMs}ms (> ${MAX_BLOCKING_MS}ms)`);
       if (baselinePath) {
-        const base = JSON.parse(readFileSync(baselinePath, 'utf8')) as { maxBlockingMs: number; cpuRate: number };
+        const base = JSON.parse(readFileSync(baselinePath, 'utf8')) as {
+          runsMaxBlockingMs: number[];
+          medianMaxBlockingMs: number;
+          cpuRate: number;
+        };
         assert.equal(base.cpuRate, cpuRate, `baseline measured @${base.cpuRate}x, this run @${cpuRate}x`);
-        const limit = +(base.maxBlockingMs * TRACE_REGRESSION_RATIO).toFixed(2);
+        const limit = +(base.medianMaxBlockingMs * TRACE_REGRESSION_RATIO).toFixed(2);
+        const common = +median(lastRuns.map((r) => r.commonMaxBlockingMs)).toFixed(2);
+        const whole = +median(lastRuns.map((r) => r.maxBlockingMs)).toFixed(2);
         process.stdout.write(
-          `PERF gate trace: enforced vs main baseline (software WebGL, @${cpuRate}x): ${best.maxBlockingMs}ms <= ${limit}ms (main ${base.maxBlockingMs}ms x ${TRACE_REGRESSION_RATIO}). Absolute ${MAX_BLOCKING_MS}ms budget: \`npm run perf:globe -- --gpu\`.\n`,
+          `PERF gate trace (software WebGL, @${cpuRate}x, medians of ${RUNS}): main ${base.medianMaxBlockingMs}ms (runs ${base.runsMaxBlockingMs.join('/')}) -> limit ${limit}ms; branch shared phase ${common}ms (runs ${lastRuns.map((r) => r.commonMaxBlockingMs).join('/')}), with sheet ${whole}ms (runs ${lastRuns.map((r) => r.maxBlockingMs).join('/')}). Not a GPU figure: absolute ${MAX_BLOCKING_MS}ms budget via \`npm run perf:globe -- --gpu\`.\n`,
         );
-        assert.ok(
-          best.maxBlockingMs <= limit,
-          `Renderer main-thread task regressed vs main: ${best.maxBlockingMs}ms > ${limit}ms (main ${base.maxBlockingMs}ms)`,
-        );
+        assert.ok(common <= limit, `Shared phase regressed vs main (median): ${common}ms > ${limit}ms`);
+        assert.ok(whole <= limit, `Scenario with sheet regressed vs main (median): ${whole}ms > ${limit}ms`);
       } else if (enforceTrace) {
         process.stdout.write(`PERF gate trace: enforced, ${best.maxBlockingMs}ms <= ${MAX_BLOCKING_MS}ms\n`);
         assert.ok(
