@@ -12,12 +12,7 @@ function viewportOf(map: MapLibreMap): CameraViewport {
   return { width: el.clientWidth || 390, height: el.clientHeight || 844 };
 }
 
-function allPointsInside(
-  map: MapLibreMap,
-  points: readonly LonLat[],
-  vp: CameraViewport,
-  pad: CameraPadding,
-): boolean {
+function allPointsInside(map: MapLibreMap, points: readonly LonLat[], vp: CameraViewport, pad: CameraPadding): boolean {
   const maxX = vp.width - pad.right;
   const maxY = vp.height - pad.bottom;
   for (const [lon, lat] of points) {

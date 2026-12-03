@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
 import { FakeProvider } from '../../src/mock/FakeProvider.ts';
@@ -21,17 +22,82 @@ import { localDate } from '../../src/shared/time.ts';
 const NOW_MS = Date.parse('2026-06-15T12:00:00.000Z');
 const MAX_BLOCKING_MS = 33;
 const TRACE_OUT = resolve('artifacts/perf/globe-trace.json');
-const MOCK_TILEJSON =
+const CONTROL_TRACE_OUT = resolve('artifacts/perf/globe-trace-control.json');
+const CPU_RATES = [4, 2] as const;
+const TRACE_CATEGORIES = [
+  'devtools.timeline',
+  'disabled-by-default-devtools.timeline',
+  'disabled-by-default-devtools.timeline.frame',
+  'toplevel',
+  'blink.user_timing',
+];
+const START_MARK = 'flaps-perf-start';
+const END_MARK = 'flaps-perf-end';
+export const MOCK_TILEJSON =
   '{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/20260101/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":6}';
 
 // 60 real airports across all continents, including transoceanic & antimeridian corridors.
 const HUBS = [
-  'CDG', 'JFK', 'LHR', 'FRA', 'AMS', 'MAD', 'BCN', 'FCO', 'ZRH', 'MUC',
-  'IST', 'DXB', 'DOH', 'SIN', 'HKG', 'NRT', 'HND', 'ICN', 'BKK', 'KUL',
-  'SYD', 'MEL', 'AKL', 'PER', 'HNL', 'LAX', 'SFO', 'SEA', 'ORD', 'DFW',
-  'ATL', 'MIA', 'BOS', 'IAD', 'YYZ', 'YVR', 'MEX', 'GRU', 'EZE', 'SCL',
-  'BOG', 'LIM', 'JNB', 'CPT', 'CAI', 'CMN', 'ADD', 'NBO', 'DEL', 'BOM',
-  'PEK', 'PVG', 'TPE', 'MNL', 'CGK', 'LIS', 'DUB', 'CPH', 'ARN', 'OSL',
+  'CDG',
+  'JFK',
+  'LHR',
+  'FRA',
+  'AMS',
+  'MAD',
+  'BCN',
+  'FCO',
+  'ZRH',
+  'MUC',
+  'IST',
+  'DXB',
+  'DOH',
+  'SIN',
+  'HKG',
+  'NRT',
+  'HND',
+  'ICN',
+  'BKK',
+  'KUL',
+  'SYD',
+  'MEL',
+  'AKL',
+  'PER',
+  'HNL',
+  'LAX',
+  'SFO',
+  'SEA',
+  'ORD',
+  'DFW',
+  'ATL',
+  'MIA',
+  'BOS',
+  'IAD',
+  'YYZ',
+  'YVR',
+  'MEX',
+  'GRU',
+  'EZE',
+  'SCL',
+  'BOG',
+  'LIM',
+  'JNB',
+  'CPT',
+  'CAI',
+  'CMN',
+  'ADD',
+  'NBO',
+  'DEL',
+  'BOM',
+  'PEK',
+  'PVG',
+  'TPE',
+  'MNL',
+  'CGK',
+  'LIS',
+  'DUB',
+  'CPH',
+  'ARN',
+  'OSL',
 ] as const;
 
 function mulberry32(seed: number): () => number {
@@ -44,7 +110,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-async function startPerfServer(flightCount: number) {
+export async function startPerfServer(flightCount: number) {
   const dataDir = mkdtempSync(join(tmpdir(), 'flaps-perf-'));
   const db = openDatabase(dataDir);
   const now = () => NOW_MS;
@@ -177,6 +243,7 @@ interface TraceEvent {
   ph: string;
   pid: number;
   tid: number;
+  ts?: number;
   dur?: number;
   args?: { name?: string };
 }
@@ -198,7 +265,17 @@ function percentile(sorted: readonly number[], p: number): number {
   return sorted[idx]!;
 }
 
-function analyzeTrace(rawJson: string, rafTimestamps: readonly number[]): RunResult {
+/** Finds the `blink.user_timing` marks bounding the measured scenario (trace-clock µs). */
+function scenarioWindow(events: readonly TraceEvent[]): { start: number; end: number } {
+  const ts = (name: string): number | undefined => events.find((e) => e.name === name && e.ph === 'I')?.ts;
+  const start = ts(START_MARK);
+  const end = ts(END_MARK);
+  assert.ok(start !== undefined && end !== undefined && end > start, 'perf trace lacks scenario marks');
+  return { start: start as number, end: end as number };
+}
+
+/** Max duration of main-thread `RunTask`/`FireAnimationFrame` events starting inside the scenario window. */
+function analyzeTrace(rawJson: string): RunResult {
   const parsed = JSON.parse(rawJson) as { traceEvents?: TraceEvent[] };
   const events = parsed.traceEvents ?? [];
   const mainThreads = new Set<string>();
@@ -207,19 +284,23 @@ function analyzeTrace(rawJson: string, rafTimestamps: readonly number[]): RunRes
       mainThreads.add(`${e.pid}:${e.tid}`);
     }
   }
+  const { start, end } = scenarioWindow(events);
   let maxFireAnimationFrameMs = 0;
   let maxRunTaskMs = 0;
+  let rafTs: number | null = null;
+  const deltas: number[] = [];
   for (const e of events) {
-    if (e.ph !== 'X' || typeof e.dur !== 'number') continue;
-    if (!mainThreads.has(`${e.pid}:${e.tid}`)) continue;
+    if (e.ph !== 'X' || typeof e.dur !== 'number' || typeof e.ts !== 'number') continue;
+    if (!mainThreads.has(`${e.pid}:${e.tid}`) || e.ts < start || e.ts > end) continue;
     const ms = e.dur / 1000;
-    if (e.name === 'FireAnimationFrame' && ms > maxFireAnimationFrameMs) maxFireAnimationFrameMs = ms;
+    if (e.name === 'FireAnimationFrame') {
+      if (ms > maxFireAnimationFrameMs) maxFireAnimationFrameMs = ms;
+      if (rafTs !== null) deltas.push(e.ts - rafTs);
+      rafTs = e.ts;
+    }
     if (e.name === 'RunTask' && ms > maxRunTaskMs) maxRunTaskMs = ms;
   }
-  const deltas: number[] = [];
-  for (let i = 1; i < rafTimestamps.length; i++) {
-    deltas.push(rafTimestamps[i]! - rafTimestamps[i - 1]!);
-  }
+  assert.ok(maxRunTaskMs > 0, 'perf trace has no RunTask on the renderer main thread (toplevel category missing?)');
   deltas.sort((a, b) => a - b);
   return {
     maxFireAnimationFrameMs: Number(maxFireAnimationFrameMs.toFixed(2)),
@@ -267,20 +348,13 @@ async function runScenario(
     undefined,
     { timeout: 15_000 },
   );
-  // 1 s rest before tracing
-  await page.waitForTimeout(1000);
-
-  await page.evaluate(`(() => {
-    window.__rafTs = [];
-    window.__rafStop = false;
-    const tick = (t) => { window.__rafTs.push(t); if (!window.__rafStop) requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
-  })()`);
-
+  // Trace starts before the 1 s rest so tracing startup overhead stays outside the measured window.
   await browser.startTracing(page, {
     path: tmpTracePath,
-    categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame'],
+    categories: TRACE_CATEGORIES,
   });
+  await page.waitForTimeout(1000);
+  await page.evaluate(`performance.mark('${START_MARK}')`);
 
   // 1.5 s flyTo AF1234 (when arcs exist)
   if (expectedArcs > 0) {
@@ -305,12 +379,12 @@ async function runScenario(
     if (step < 40) await page.waitForTimeout(50);
   }
   await page.mouse.up();
-  // J3c extension point: open bottom sheet here.
+  await page.evaluate(`performance.mark('${END_MARK}')`);
+  // J3c extension point: open bottom sheet here (between the drag and END_MARK).
 
   await browser.stopTracing();
-  const rafTs = await page.evaluate<number[]>(`(() => { window.__rafStop = true; return window.__rafTs; })()`);
   await ctx.close();
-  return analyzeTrace(readFileSync(tmpTracePath, 'utf8'), rafTs);
+  return analyzeTrace(readFileSync(tmpTracePath, 'utf8'));
 }
 
 async function main(): Promise<void> {
@@ -325,18 +399,26 @@ async function main(): Promise<void> {
   });
 
   try {
-    let cpuRate = 4;
+    let cpuRate = 1;
     if (!useGpu) {
       const zeroSrv = await startPerfServer(0);
       try {
-        for (const candidate of [4, 2, 1]) {
-          cpuRate = candidate;
-          const ctrl = await runScenario(browser, zeroSrv, candidate, 0, join(tmpDir, `ctrl${candidate}.json`));
+        let control: RunResult | null = null;
+        for (const candidate of CPU_RATES) {
+          control = await runScenario(browser, zeroSrv, candidate, 0, join(tmpDir, `ctrl${candidate}.json`));
           process.stdout.write(
-            `PERF calibration 0-arc @${candidate}x: maxBlocking=${ctrl.maxBlockingMs}ms (FireAF=${ctrl.maxFireAnimationFrameMs}ms, RunTask=${ctrl.maxRunTaskMs}ms, rAF n=${ctrl.rafCount} p50=${ctrl.rafP50Ms}ms p95=${ctrl.rafP95Ms}ms max=${ctrl.rafMaxMs}ms)\n`,
+            `PERF calibration 0-arc @${candidate}x: maxBlocking=${control.maxBlockingMs}ms (FireAF=${control.maxFireAnimationFrameMs}ms, RunTask=${control.maxRunTaskMs}ms, rAF n=${control.rafCount} p50=${control.rafP50Ms}ms p95=${control.rafP95Ms}ms max=${control.rafMaxMs}ms)\n`,
           );
-          if (ctrl.maxBlockingMs <= MAX_BLOCKING_MS) break;
+          writeFileSync(CONTROL_TRACE_OUT, control.traceJson, 'utf8');
+          if (control.maxBlockingMs <= MAX_BLOCKING_MS) {
+            cpuRate = candidate;
+            break;
+          }
         }
+        assert.ok(
+          cpuRate > 1,
+          `0-arc control exceeds ${MAX_BLOCKING_MS}ms at every CPU rate (${CPU_RATES.join('x, ')}x; last ${control?.maxBlockingMs}ms): this runner cannot measure the frame budget, refusing to lower the rate further`,
+        );
       } finally {
         await zeroSrv.close();
       }
@@ -370,4 +452,5 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) await main();

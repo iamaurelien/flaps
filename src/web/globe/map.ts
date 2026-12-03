@@ -143,12 +143,6 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     if (!map.getLayer(ARCS_HIT_LAYER)) return;
     if (map.queryRenderedFeatures(e.point, { layers: [ARCS_HIT_LAYER] }).length === 0) selectFlight(null);
   });
-  map.on('mouseenter', ARCS_HIT_LAYER, () => {
-    map.getCanvas().style.cursor = 'pointer';
-  });
-  map.on('mouseleave', ARCS_HIT_LAYER, () => {
-    map.getCanvas().style.cursor = '';
-  });
 
   const syncPalette = () => {
     if (!destroyed && map.isStyleLoaded()) applyGlobePalette(map, readGlobePalette());

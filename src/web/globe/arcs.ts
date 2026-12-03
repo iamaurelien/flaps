@@ -19,7 +19,7 @@ export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void 
       promoteId: 'id',
       maxzoom: 0,
       buffer: 16,
-      tolerance: 1,
+      tolerance: 0,
     });
   }
   if (!map.getLayer(ARCS_PAST_LAYER)) {

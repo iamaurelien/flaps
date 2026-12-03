@@ -69,7 +69,13 @@ export function greatCircle(a: LonLat, b: LonLat): ArcGeometry {
   const d = Math.atan2(sinD, cosD);
 
   if (d < 1e-12) {
-    return { type: 'LineString', coordinates: [[a[0], a[1]], [b[0], b[1]]] };
+    return {
+      type: 'LineString',
+      coordinates: [
+        [a[0], a[1]],
+        [b[0], b[1]],
+      ],
+    };
   }
 
   const distKm = d * EARTH_RADIUS_KM;

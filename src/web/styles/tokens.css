@@ -122,10 +122,10 @@
   --globe-ocean: #95adb9;
   --globe-ice: #ffffff;
   --globe-boundary: #878378;
-    --globe-arc-upcoming: var(--accent);
-    --globe-arc-past: var(--text-muted);
-    --globe-arc-active: var(--accent);
-    --globe-arc-selected: var(--text-primary);
+  --globe-arc-upcoming: var(--accent);
+  --globe-arc-past: var(--text-muted);
+  --globe-arc-active: var(--accent);
+  --globe-arc-selected: var(--text-primary);
 }
 
 :root[data-theme="dark"] {

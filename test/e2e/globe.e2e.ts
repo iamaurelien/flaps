@@ -164,7 +164,10 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     assert.equal(mapCheck.selectedState, true, 'selection uses feature-state');
     assert.equal(mapCheck.labelCountAfterSelect, 2, '2 DOM IATA labels for selected flight');
     assert.equal(mapCheck.labelCountAfterClear, 0, '0 DOM IATA labels when deselected');
-    assert.ok(mapCheck.lightColor.includes('#0b6b79'), `theme updated arc paint via setPaintProperty: ${mapCheck.lightColor}`);
+    assert.ok(
+      mapCheck.lightColor.includes('#0b6b79'),
+      `theme updated arc paint via setPaintProperty: ${mapCheck.lightColor}`,
+    );
 
     const originHost = new URL(srv.url).host;
     for (const u of urls) {
@@ -235,9 +238,13 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       }
       return { keys, urls };
     })()`);
-    assert.ok(cacheInfo.keys.length === 1 && cacheInfo.keys[0]?.startsWith('flaps-shell-'), `caches: ${cacheInfo.keys}`);
+    assert.ok(
+      cacheInfo.keys.length === 1 && cacheInfo.keys[0]?.startsWith('flaps-shell-'),
+      `caches: ${cacheInfo.keys}`,
+    );
     assert.equal(
-      cacheInfo.urls.filter((u) => new URL(u).host !== originHost || u.includes('/planet') || u.includes('/api/')).length,
+      cacheInfo.urls.filter((u) => new URL(u).host !== originHost || u.includes('/planet') || u.includes('/api/'))
+        .length,
       0,
       'no cross-origin, tile, or /api URLs cached',
     );
