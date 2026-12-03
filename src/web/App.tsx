@@ -5,27 +5,19 @@ import {
   startRegistration,
 } from '@simplewebauthn/browser';
 import { useEffect, useState } from 'preact/hooks';
+import type { Flight } from '../shared/flights.ts';
 import { fr } from '../shared/i18n/fr.ts';
 import type { AuthStatus, MeResponse } from '../shared/types.ts';
 import { registerServiceWorker, type SwUpdateHandle } from '../sw/register.ts';
+import { getJson, postJson } from './api.ts';
 import { TabBar } from './components/TabBar.tsx';
-import { useRoute } from './router.ts';
+import { navigate, useRoute } from './router.ts';
+import { AddFlightScreen } from './screens/AddFlightScreen.tsx';
 import { AuthScreen } from './screens/AuthScreen.tsx';
-import { FlightsScreen } from './screens/FlightsScreen.tsx';
+import { type AddedFlightNotice, FlightsScreen } from './screens/FlightsScreen.tsx';
 import { PlaceholderScreen } from './screens/PlaceholderScreen.tsx';
 import { SettingsScreen } from './screens/SettingsScreen.tsx';
 import { getStoredTheme, setThemePreference, type ThemePreference } from './theme.ts';
-
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-  return data;
-}
 
 export function App() {
   const route = useRoute();
@@ -35,6 +27,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [swUpdate, setSwUpdate] = useState<SwUpdateHandle | null>(null);
+  const [addedNotice, setAddedNotice] = useState<AddedFlightNotice | null>(null);
 
   useEffect(() => {
     registerServiceWorker((handle) => setSwUpdate(handle));
@@ -42,13 +35,11 @@ export function App() {
 
   async function refresh(): Promise<void> {
     setError(null);
-    const res = await fetch('/api/auth/status');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const next = (await res.json()) as AuthStatus;
+    const next = await getJson<AuthStatus>('/api/auth/status');
     setStatus(next);
     if (next.authenticated) {
-      const meRes = await fetch('/api/me');
-      if (meRes.ok) setMe((await meRes.json()) as MeResponse);
+      const meData = await getJson<MeResponse>('/api/me').catch(() => null);
+      setMe(meData);
     } else {
       setMe(null);
     }
@@ -112,6 +103,11 @@ export function App() {
     setThemePreference(pref);
   }
 
+  function handleFlightAdded(flight: Flight): void {
+    setAddedNotice({ id: flight.id, flightNumber: flight.flightNumber });
+    navigate('flights');
+  }
+
   if (!status) {
     return (
       <main id="main-content" class="app-shell" aria-busy="true">
@@ -160,7 +156,8 @@ export function App() {
             {error}
           </p>
         )}
-        {route === 'flights' && <FlightsScreen me={me} />}
+        {route === 'flights' && <FlightsScreen addedNotice={addedNotice} onClearNotice={() => setAddedNotice(null)} />}
+        {route === 'flights-new' && <AddFlightScreen onFlightAdded={handleFlightAdded} />}
         {route === 'globe' && (
           <PlaceholderScreen
             title={fr.globe.title}

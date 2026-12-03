@@ -49,3 +49,41 @@ export function SettingsIcon() {
     </svg>
   );
 }
+
+export function PlusIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function BackIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={20} height={20}>
+      <path d="M15 18l-6-6 6-6" />
+    </svg>
+  );
+}
+
+export function SearchIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </svg>
+  );
+}
+
+export function TrashIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <path d="M4 7h16" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+      <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+      <path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" />
+    </svg>
+  );
+}

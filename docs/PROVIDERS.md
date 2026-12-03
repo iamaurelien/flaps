@@ -8,15 +8,14 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
 
 ## Server allowlist
 
-- None yet (J2a). Adding a flight or listing flights never touches the network.
+- `api.adsbdb.com` — flight route suggestion for `GET /api/lookup/flight` when `FLAPS_PROVIDER` is not
+  `fake`: server-side GET of https://api.adsbdb.com/v0/callsign/{IATA} with a 5 s timeout, a generic
+  `User-Agent` (`Flaps/<version> (self-hosted)`), a SQLite cache (7 days for 200, 24 h for 404) and a
+  persistent quota of 400 requests per UTC day checked before every call. The result is only a
+  suggestion: the user confirms origin and destination before saving the flight.
 
-## Planned (J2b–J4, not yet allowed)
+## Planned (J3–J4, not yet allowed)
 
-- `api.adsbdb.com` (J2b) — flight route suggestion for `GET /api/lookup/flight` when `FLAPS_PROVIDER` is
-  not `fake`: server-side GET of https://api.adsbdb.com/v0/callsign/{IATA} with a 5 s timeout, an
-  identifiable `User-Agent`, a SQLite cache (7 days for 200, 24 h for 404) and a persistent quota of 400
-  requests per UTC day checked before every call. The result is only a suggestion: the user confirms origin
-  and destination before saving the flight.
 - adsb.lol (J4, ODbL) — primary ADS-B feed (`FLAPS_PROVIDER=adsblol`)
 - aviationweather.gov (J4, NOAA) — METAR/TAF via the server proxy
 - tiles.openfreemap.org (J3, browser) — OpenFreeMap vector tiles, credited in the app

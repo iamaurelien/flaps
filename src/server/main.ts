@@ -9,8 +9,9 @@ import { type Config, ConfigError, loadConfig } from './config.ts';
 import { openDatabase } from './db/sqlite.ts';
 import { FlightRepo } from './flights/repo.ts';
 import { createLogger } from './logger.ts';
+import { AdsbdbLookup } from './lookup/adsbdb.ts';
 import { FakeLookup } from './lookup/fake.ts';
-import { type FlightLookup, unavailableLookup } from './lookup/types.ts';
+import type { FlightLookup } from './lookup/types.ts';
 
 async function main(): Promise<void> {
   let config: Config;
@@ -34,7 +35,9 @@ async function main(): Promise<void> {
   const airports = loadAirports();
   const repo = new FlightRepo(db, airports, Date.now);
   const lookup: FlightLookup =
-    config.provider === 'fake' ? new FakeLookup(new FakeProvider(), airports, Date.now) : unavailableLookup;
+    config.provider === 'fake'
+      ? new FakeLookup(new FakeProvider(), airports, Date.now)
+      : new AdsbdbLookup(db, airports);
   if (config.seedFake && config.provider === 'fake') {
     const seeded = await seedFakeFlights(repo, airports, new Date());
     if (seeded > 0) logger.info('fake_flights_seeded', { count: seeded });
