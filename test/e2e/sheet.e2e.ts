@@ -215,6 +215,17 @@ async function keyboardSuite(browser: import('playwright').Browser, srv: Server)
   const hit = await page.evaluate<boolean>(`document.elementFromPoint(195, 150)?.closest('.globe-canvas') !== null`);
   assert.equal(hit, true, 'map receives pointer events above the sheet');
 
+  // Trigger gone from the DOM: focus falls back to the globe stage (documented), never to <body>.
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[role="dialog"]', { state: 'detached' });
+  await page.locator('.globe-plane').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.bottom-sheet[data-snap="peek"]');
+  await page.evaluate(`document.querySelector('.globe-plane').remove()`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[role="dialog"]', { state: 'detached' });
+  assert.ok((await active(page)).includes('globe-stage'), `fallback focus, got ${await active(page)}`);
+
   assert.deepEqual(errors, []);
   await ctx.close();
   process.stdout.write('PASS e2e (sheet): keyboard, focus, rotation, progress, drag, reduced motion, trips list\n');

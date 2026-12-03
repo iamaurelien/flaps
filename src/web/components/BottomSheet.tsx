@@ -86,18 +86,31 @@ export function BottomSheet({
     };
   }, []);
 
-  // Focus: title on open (and when `focusKey` changes), back on the trigger when the sheet unmounts.
+  // Focus: title on open (and when `focusKey` changes); back on the trigger when the sheet closes.
+  // Restoration is synchronous in `requestClose` (an effect cleanup runs after paint, too late for a keyboard
+  // user and for tests). If the trigger left the DOM, focus goes to the nearest `[data-focus-fallback]`
+  // ancestor (the globe stage, which hosts the "Trajets" button and the list).
   const triggerRef = useRef<Element | null>(null);
+  const restoreFocus = useCallback(() => {
+    const dock = dockRef.current;
+    const active = document.activeElement;
+    // Never steal focus the user already moved outside the sheet.
+    if (active && active !== document.body && !dock?.contains(active)) return;
+    const trigger = triggerRef.current;
+    if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected) {
+      trigger.focus({ preventScroll: true });
+      return;
+    }
+    const fallback = dock?.closest<HTMLElement>('[data-focus-fallback]');
+    fallback?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     triggerRef.current = document.activeElement;
     return () => {
       window.clearTimeout(closeTimerRef.current);
-      const trigger = triggerRef.current;
-      if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected) {
-        trigger.focus({ preventScroll: true });
-      }
+      restoreFocus();
     };
-  }, []);
+  }, [restoreFocus]);
   useEffect(() => {
     void focusKey;
     titleRef.current?.focus({ preventScroll: true });
@@ -106,12 +119,13 @@ export function BottomSheet({
   const requestClose = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    restoreFocus();
     setClosing(true);
     const el = sheetRef.current;
     const ms = el ? transitionMs(el) : 0;
     if (ms <= 0) onClose();
     else closeTimerRef.current = window.setTimeout(onClose, ms);
-  }, [onClose]);
+  }, [onClose, restoreFocus]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

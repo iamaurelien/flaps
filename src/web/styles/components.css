@@ -1315,3 +1315,8 @@
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
 }
+
+/* Focus fallback target of the sheets (programmatic only): no ring on the whole screen */
+.globe-stage:focus {
+  outline: none;
+}

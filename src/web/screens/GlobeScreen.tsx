@@ -112,6 +112,8 @@ export function GlobeScreen() {
       data-globe-status={status}
       data-globe-arcs={arcCount}
       data-sheet={sheet ? snap : 'none'}
+      data-focus-fallback=""
+      tabIndex={-1}
     >
       {webgl && <div ref={containerRef} class="globe-canvas" />}
       <header class="globe-header">
