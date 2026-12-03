@@ -30,7 +30,7 @@ const SPHERE_PROBE = `(async () => {
   ];
   const root = document.documentElement;
   const original = root.dataset.theme;
-  const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const settle = () => new Promise((r) => { setTimeout(r, 1000); requestAnimationFrame(() => requestAnimationFrame(r)); });
   root.dataset.theme = 'dark';
   await settle();
   const dark = read();
@@ -51,6 +51,19 @@ function assertSphere(p: SphereProbe): void {
   assert.deepEqual(p.dark, [p.dark[1], p.dark[1]], `dark sphere = ocean token: ${p.dark}`);
   assert.deepEqual(p.light, [p.light[1], p.light[1]], `light sphere = ocean token: ${p.light}`);
   assert.notEqual(p.dark[0], p.light[0], 'sphere colour follows the theme');
+}
+
+/** Rejects after `ms` instead of hanging forever (CI kills the whole job after 20 minutes otherwise). */
+async function bounded<T>(label: string, ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms: ${label}`)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Arcs are applied in time slices after `ready`: wait for the status, the DOM count and the full feature set. */
@@ -252,73 +265,100 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     await offCtx.addCookies([{ name: srv.cookieName, value: srv.cookieValue, url: srv.url }]);
     await mockOpenFreeMap(offCtx);
     const offPage = await offCtx.newPage();
+    offPage.setDefaultTimeout(15_000);
+    offPage.setDefaultNavigationTimeout(20_000);
     const offPageErrors: string[] = [];
+    const offLog: string[] = [];
     offPage.on('pageerror', (e) => offPageErrors.push(e.message));
+    offPage.on('console', (m) => offLog.push(`console.${m.type()}: ${m.text()}`));
+    offPage.on('requestfailed', (r) => offLog.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ''}`));
 
-    await offPage.goto(`${srv.url}/#/flights`, { waitUntil: 'networkidle' });
-    await offPage.waitForSelector('.flight-list');
-    await offPage.evaluate('navigator.serviceWorker.ready');
-    // First install: clients.claim() fires `controllerchange`, and the app reloads itself once.
-    await waitForExpr(offPage, 'navigator.serviceWorker.controller !== null');
-    await offPage.waitForLoadState('networkidle');
-    await offPage.waitForTimeout(500);
-    await offPage.waitForSelector('.flight-list');
+    // Whole scenario is bounded; on failure the page/SW state is printed and the context is always closed.
+    const offlineScenario = async (): Promise<void> => {
+      await offPage.goto(`${srv.url}/#/flights`, { waitUntil: 'networkidle' });
+      await offPage.waitForSelector('.flight-list');
+      // Registration happens on `load`; poll it (a bare `serviceWorker.ready` never settles if it fails).
+      await waitForExpr(
+        offPage,
+        'navigator.serviceWorker.getRegistration().then((r) => Boolean(r && r.active))',
+        20_000,
+      );
+      // First install: clients.claim() fires `controllerchange`, and the app reloads itself once.
+      await waitForExpr(offPage, 'navigator.serviceWorker.controller !== null', 20_000);
+      await offPage.waitForLoadState('networkidle');
+      await offPage.waitForTimeout(500);
+      await offPage.waitForSelector('.flight-list');
 
-    // Navigate to Globe while offline: SW precache serves globe chunk + worker; banner visible on solid sphere
-    await offCtx.setOffline(true);
-    await offPage.getByRole('link', { name: 'Globe' }).click();
-    await offPage.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
-    await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
-    const bannerText = await offPage.locator('.globe-banner').textContent();
-    assert.ok(bannerText?.includes('Fond de carte indisponible hors ligne'), `banner text: ${bannerText}`);
-    assert.equal(await offPage.locator('canvas.maplibregl-canvas').count(), 1);
+      // Navigate to Globe while offline: SW precache serves globe chunk + worker; banner visible on solid sphere
+      await offCtx.setOffline(true);
+      await offPage.getByRole('link', { name: 'Globe' }).click();
+      await offPage.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
+      await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
+      const bannerText = await offPage.locator('.globe-banner').textContent();
+      assert.ok(bannerText?.includes('Fond de carte indisponible hors ligne'), `banner text: ${bannerText}`);
+      assert.equal(await offPage.locator('canvas.maplibregl-canvas').count(), 1);
 
-    // Offline from a cold navigation: no flights (the API is never cached) and no tile source.
-    // The solid sphere is painted with the ocean token in both themes so it stays readable.
-    const sphere = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
-    assert.equal(sphere.omt, false, 'offline: no tile source');
-    assertSphere(sphere);
+      // Offline from a cold navigation: no flights (the API is never cached) and no tile source.
+      // The solid sphere is painted with the ocean token in both themes so it stays readable.
+      const sphere = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
+      assert.equal(sphere.omt, false, 'offline: no tile source');
+      assertSphere(sphere);
 
-    // Go back online to load flights, then offline again: globe keeps 11 arcs rendered with offline banner
-    await offCtx.setOffline(false);
-    await offPage.getByRole('link', { name: 'Vols' }).click();
-    await offPage.waitForSelector('.flight-list');
-    await offPage.getByRole('link', { name: 'Globe' }).click();
-    await waitForArcs(offPage, 11);
-    await offCtx.setOffline(true);
-    await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
-    assert.equal(await offPage.getAttribute('.globe-stage', 'data-globe-arcs'), '11');
-    // Arcs stay rendered on the sphere once the basemap is gone (both themes).
-    const sphereWithArcs = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
-    assert.equal(sphereWithArcs.arcCount, 11, 'offline: 11 arcs still rendered on the solid sphere');
-    assert.deepEqual(
-      sphereWithArcs.layers.sort(),
-      ['arcs-hit', 'arcs-past', 'arcs-upcoming'],
-      'arc layers kept offline',
-    );
-    assertSphere(sphereWithArcs);
+      // Go back online to load flights, then offline again: globe keeps 11 arcs rendered with offline banner
+      await offCtx.setOffline(false);
+      await offPage.getByRole('link', { name: 'Vols' }).click();
+      await offPage.waitForSelector('.flight-list');
+      await offPage.getByRole('link', { name: 'Globe' }).click();
+      await waitForArcs(offPage, 11);
+      await offCtx.setOffline(true);
+      await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
+      assert.equal(await offPage.getAttribute('.globe-stage', 'data-globe-arcs'), '11');
+      // Arcs stay rendered on the sphere once the basemap is gone (both themes).
+      const sphereWithArcs = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
+      assert.equal(sphereWithArcs.arcCount, 11, 'offline: 11 arcs still rendered on the solid sphere');
+      assert.deepEqual(
+        sphereWithArcs.layers.sort(),
+        ['arcs-hit', 'arcs-past', 'arcs-upcoming'],
+        'arc layers kept offline',
+      );
+      assertSphere(sphereWithArcs);
 
-    const cacheInfo = await offPage.evaluate<{ keys: string[]; urls: string[] }>(`(async () => {
-      const keys = await caches.keys();
-      const urls = [];
-      for (const k of keys) {
-        const c = await caches.open(k);
-        for (const r of await c.keys()) urls.push(r.url);
-      }
-      return { keys, urls };
-    })()`);
-    assert.ok(
-      cacheInfo.keys.length === 1 && cacheInfo.keys[0]?.startsWith('flaps-shell-'),
-      `caches: ${cacheInfo.keys}`,
-    );
-    assert.equal(
-      cacheInfo.urls.filter((u) => new URL(u).host !== originHost || u.includes('/planet') || u.includes('/api/'))
-        .length,
-      0,
-      'no cross-origin, tile, or /api URLs cached',
-    );
-    assert.deepEqual(offPageErrors, [], `offline pageerrors: ${offPageErrors.join('; ')}`);
-    await offCtx.close();
+      const cacheInfo = await offPage.evaluate<{ keys: string[]; urls: string[] }>(`(async () => {
+        const keys = await caches.keys();
+        const urls = [];
+        for (const k of keys) {
+          const c = await caches.open(k);
+          for (const r of await c.keys()) urls.push(r.url);
+        }
+        return { keys, urls };
+      })()`);
+      assert.ok(
+        cacheInfo.keys.length === 1 && cacheInfo.keys[0]?.startsWith('flaps-shell-'),
+        `caches: ${cacheInfo.keys}`,
+      );
+      assert.equal(
+        cacheInfo.urls.filter((u) => new URL(u).host !== originHost || u.includes('/planet') || u.includes('/api/'))
+          .length,
+        0,
+        'no cross-origin, tile, or /api URLs cached',
+      );
+      assert.deepEqual(offPageErrors, [], `offline pageerrors: ${offPageErrors.join('; ')}`);
+    };
+    try {
+      await bounded('offline SW scenario', 90_000, offlineScenario());
+    } catch (err) {
+      const state = await bounded(
+        'SW diagnostics',
+        5_000,
+        offPage.evaluate<string>(
+          `(async () => { const r = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ url: location.href, online: navigator.onLine, controller: Boolean(navigator.serviceWorker.controller), active: r?.active?.state ?? null, waiting: r?.waiting?.state ?? null, installing: r?.installing?.state ?? null }); })()`,
+        ),
+      ).catch((e: unknown) => `unavailable (${String(e)})`);
+      process.stderr.write(`offline scenario failed. SW state: ${state}\n${offLog.slice(-30).join('\n')}\n`);
+      throw err;
+    } finally {
+      await bounded('close offline context', 10_000, offCtx.close()).catch(() => undefined);
+    }
     process.stdout.write('PASS e2e: offline SW banner, solid sphere with arcs & clean cache\n');
 
     // 3. No-WebGL fallback: chunk not downloaded, fallback visible, warning logged
@@ -386,7 +426,14 @@ async function runWebKitSuite(srv: Awaited<ReturnType<typeof startTestServer>>):
   }
 }
 
+const WATCHDOG_MS = 8 * 60_000;
+
 async function main(): Promise<void> {
+  // Last resort: a stuck browser or server handle must fail the run, never hang it until the CI job timeout.
+  const watchdog = setTimeout(() => {
+    process.stderr.write(`globe e2e watchdog: no completion after ${WATCHDOG_MS / 1000}s, aborting\n`);
+    process.exit(1);
+  }, WATCHDOG_MS);
   const srv = await startTestServer(true);
   try {
     await runChromiumSuite(srv);
@@ -397,6 +444,7 @@ async function main(): Promise<void> {
       await runWebKitSuite(srv);
     }
   } finally {
+    clearTimeout(watchdog);
     await srv.close();
   }
 }
