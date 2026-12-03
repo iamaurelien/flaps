@@ -27,14 +27,27 @@ export interface FlightSheetProps {
 
 const wallClock = () => Date.now();
 
-function useNow(now: () => number): number {
+/** Current time, refreshed every 30 s only while `live` (the flight can still move); frozen otherwise. */
+function useNow(now: () => number, live: boolean): number {
   const [value, setValue] = useState(now);
   useEffect(() => {
     setValue(now());
+    if (!live) return;
     const id = window.setInterval(() => !document.hidden && setValue(now()), REFRESH_MS);
     return () => window.clearInterval(id);
-  }, [now]);
+  }, [now, live]);
   return value;
+}
+
+const NO_VALUE = '—';
+
+/** Local time of a timestamp, or a dash when it is missing or invalid (never throws). */
+function timeAt(ms: number, tz: string): string {
+  return Number.isFinite(ms) ? formatFlightTime(new Date(ms).toISOString(), tz) : NO_VALUE;
+}
+
+function offsetAt(ms: number, tz: string): string {
+  return Number.isFinite(ms) ? formatUtcOffset(ms, tz) : NO_VALUE;
 }
 
 function timeLeftLabel(phase: 'before' | 'airborne' | 'after', arrivalMs: number, nowMs: number): string {
@@ -47,8 +60,6 @@ function timeLeftLabel(phase: 'before' | 'airborne' | 'after', arrivalMs: number
 const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: Flight; nowMs: number }) {
   const progress = computeFlightProgress(flight, nowMs);
   const end = flight.divertedTo ?? flight.destination;
-  const depIso = new Date(progress.departureMs).toISOString();
-  const arrIso = new Date(progress.arrivalMs).toISOString();
   const offsetText = formatDayOffsetBadge(flight.arrivalDayOffset);
   const cancelled = flight.status === 'cancelled';
   const distanceLine =
@@ -63,10 +74,10 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
           <dd>
             <SplitFlap value={flight.origin.iata} length={3} size="md" label={flight.origin.iata} />
             <span class="flight-sheet-time mono" translate={false}>
-              {formatFlightTime(depIso, flight.origin.tz)}
+              {timeAt(progress.departureMs, flight.origin.tz)}
             </span>
             <span class="flight-sheet-place">
-              {flight.origin.city} · {formatUtcOffset(progress.departureMs, flight.origin.tz)}
+              {flight.origin.city} · {offsetAt(progress.departureMs, flight.origin.tz)}
             </span>
           </dd>
         </div>
@@ -75,7 +86,7 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
           <dd>
             <SplitFlap value={end.iata} length={3} size="md" label={end.iata} />
             <span class="flight-sheet-time mono" translate={false}>
-              {formatFlightTime(arrIso, end.tz)}
+              {timeAt(progress.arrivalMs, end.tz)}
               {offsetText && (
                 <sup class="day-offset">
                   <span aria-hidden="true">{offsetText}</span>
@@ -84,7 +95,7 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
               )}
             </span>
             <span class="flight-sheet-place">
-              {end.city} · {formatUtcOffset(progress.arrivalMs, end.tz)}
+              {end.city} · {offsetAt(progress.arrivalMs, end.tz)}
             </span>
           </dd>
         </div>
@@ -111,7 +122,8 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
 });
 
 export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClock }: FlightSheetProps) {
-  const nowMs = useNow(now);
+  const live = flight.status !== 'cancelled' && flight.status !== 'landed' && flight.status !== 'diverted';
+  const nowMs = useNow(now, live);
   const progress = computeFlightProgress(flight, nowMs);
   const status = flightStatusDisplay(flight);
   const end = flight.divertedTo ?? flight.destination;
@@ -142,7 +154,7 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress.fraction * 100)}
-              aria-valuetext={`${percent}, ${fr.globe.flight.estimatedPosition}`}
+              aria-valuetext={cancelled ? status.label : `${percent}, ${fr.globe.flight.estimatedPosition}`}
             >
               <div class="progress-fill" style={{ transform: `scaleX(${progress.fraction})` }} />
             </div>

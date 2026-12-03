@@ -88,16 +88,32 @@ export function computeFlightProgress(flight: ProgressFlight, nowMs: number): Fl
   const arrivalMs = Date.parse(flight.actualArrival ?? '') || Date.parse(flight.scheduledArrival) + delayMs;
   const end = flight.divertedTo ?? flight.destination;
 
+  const a = toUnitVec([flight.origin.lon, flight.origin.lat]);
+  const b = toUnitVec([end.lon, end.lat]);
+  const totalKm = haversineKm(flight.origin.lat, flight.origin.lon, end.lat, end.lon);
+
+  // Missing or unparseable times: nothing can be estimated, the flight stays on the ground at the origin.
+  if (!Number.isFinite(departureMs) || !Number.isFinite(arrivalMs)) {
+    return {
+      phase: 'before',
+      fraction: 0,
+      departureMs,
+      arrivalMs,
+      position: fromUnitVec(a),
+      headingDeg: headingAt(a, b, a, 0),
+      totalKm,
+      flownKm: 0,
+      remainingKm: totalKm,
+    };
+  }
+
   const span = arrivalMs - departureMs;
   const raw = span > 0 ? (nowMs - departureMs) / span : nowMs >= arrivalMs ? 1 : 0;
   const fraction = flight.status === 'cancelled' ? 0 : Math.min(1, Math.max(0, raw));
   const phase: ProgressPhase =
     flight.status === 'cancelled' || nowMs < departureMs ? 'before' : nowMs >= arrivalMs ? 'after' : 'airborne';
 
-  const a = toUnitVec([flight.origin.lon, flight.origin.lat]);
-  const b = toUnitVec([end.lon, end.lat]);
   const p = slerp(a, b, fraction);
-  const totalKm = haversineKm(flight.origin.lat, flight.origin.lon, end.lat, end.lon);
 
   return {
     phase,

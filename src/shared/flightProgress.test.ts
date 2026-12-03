@@ -120,6 +120,22 @@ describe('computeFlightProgress', () => {
     expect(computeFlightProgress(f, DEP + MIN).fraction).toBe(1);
   });
 
+  it.each([
+    ['empty departure', { scheduledDeparture: '' }],
+    ['empty arrival', { scheduledArrival: '' }],
+    ['unparseable times', { scheduledDeparture: 'n/a', scheduledArrival: 'soon', status: 'active' as const }],
+    ['invalid actual and scheduled', { actualDeparture: 'x', scheduledDeparture: 'y' }],
+  ])('stays on the ground with %s (never "airborne", never NaN)', (_label, overrides) => {
+    const p = computeFlightProgress(flight(overrides), (DEP + ARR) / 2);
+    expect(p.phase).toBe('before');
+    expect(p.fraction).toBe(0);
+    expect(p.flownKm).toBe(0);
+    expect(p.position[0]).toBeCloseTo(CDG.lon, 6);
+    expect(p.position[1]).toBeCloseTo(CDG.lat, 6);
+    expect(Number.isFinite(p.headingDeg)).toBe(true);
+    expect(p.remainingKm).toBe(p.totalKm);
+  });
+
   it('handles a zero-length route (origin = destination)', () => {
     const p = computeFlightProgress(flight({ destination: CDG }), (DEP + ARR) / 2);
     expect(p.totalKm).toBe(0);

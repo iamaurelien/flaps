@@ -113,8 +113,16 @@ export function BottomSheet({
       restoreFocus();
     };
   }, [restoreFocus]);
+  // A new subject (another flight) while the sheet was sliding out cancels that close: otherwise the pending
+  // timer would close the sheet that was just opened.
+  const lastFocusKeyRef = useRef(focusKey);
   useLayoutEffect(() => {
-    void focusKey;
+    if (lastFocusKeyRef.current !== focusKey) {
+      lastFocusKeyRef.current = focusKey;
+      window.clearTimeout(closeTimerRef.current);
+      closingRef.current = false;
+      setClosing(false);
+    }
     titleRef.current?.focus({ preventScroll: true });
   }, [focusKey]);
 
