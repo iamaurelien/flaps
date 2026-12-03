@@ -468,10 +468,11 @@ async function main(): Promise<void> {
     // 1. Own code (build GeoJSON, setData, camera, feature-state: user-timing `flaps:arcs-*`) <= 33 ms with
     //    200 arcs. Independent of the GPU, always enforced, absolute.
     // 2. Longest renderer main-thread task (RunTask / FireAnimationFrame) with 200 arcs:
-    //    - `--gpu`: absolute, <= 33 ms (the real budget).
-    //    - software WebGL (SwiftShader, CI): MapLibre's own render() already exceeds 33 ms with 0 arcs and the
-    //      figure is noisy, so an absolute threshold says nothing. CI measures `main` first with the same
-    //      protocol (`--no-sheet --cpu-rate 2 --emit`) and this run must stay within +15 % of it (`--baseline`).
+    //    - `--gpu`: blocking, absolute <= 33 ms (the real budget), shared phase and whole window.
+    //    - software WebGL (SwiftShader, CI, `--baseline`): blocking, MEDIAN of 3 runs <= 33 ms on the shared
+    //      phase and on the whole window with the sheet open. `main` is measured first in the same job
+    //      (`--no-sheet --cpu-rate 2 --emit`) and the +15 % comparison to its median is printed, NOT blocking
+    //      (see the header comment: `main` alone spreads 46 %).
     //    - software WebGL without a baseline (local): a 0-arc control decides whether the trace gate is
     //      enforced; otherwise it is reported only.
     const baselinePath = useGpu ? undefined : argValue('--baseline');

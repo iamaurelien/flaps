@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type BrowserContext, chromium, type Page } from 'playwright';
+import { type BrowserContext, chromium, type Page, webkit } from 'playwright';
 import { computeFlightProgress, formatProgressPercent } from '../../src/shared/flightProgress.ts';
 import { startTestServer } from './flights.e2e.ts';
 import { waitForExpr } from './poll.ts';
@@ -41,6 +41,7 @@ async function newContext(
 
 async function openGlobe(ctx: BrowserContext, srv: Server): Promise<Page> {
   const page = await ctx.newPage();
+  await page.addInitScript(CSP_PROBE);
   // The browser clock is pinned to the server's NOW so AF1234 is in flight.
   await page.clock.setFixedTime(NOW_MS);
   await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
@@ -137,10 +138,51 @@ async function keyboardSuite(browser: import('playwright').Browser, srv: Server)
       .map(Number) ?? [1, 0];
     return (Math.atan2(v[1] ?? 0, v[0] ?? 1) * 180) / Math.PI;
   };
-  const screen = angle(plane.matrix) + angle(plane.iconMatrix);
-  const wanted = expected.headingDeg + plane.correction;
-  const gap = Math.abs(((((screen - wanted) % 360) + 540) % 360) - 180);
-  assert.ok(gap <= 1, `on-screen angle ${screen} vs heading + north ${wanted}`);
+  const gapDeg = (x: number, y: number): number => Math.abs(((((x - y) % 360) + 540) % 360) - 180);
+  // On-screen nose = heading + where geographic north points on screen, measured independently of plane.ts
+  // with map.project, at bearing 0, 15 and -30 (regression: the bearing was once subtracted twice).
+  for (const bearing of [0, 15, -30]) {
+    const probe = await page.evaluate<{ matrix: string; iconMatrix: string; north: number; bearing: number }>(`(() => {
+      const map = document.querySelector('.globe-canvas').__flapsGlobe.map;
+      map.jumpTo({ bearing: ${bearing} });
+      const el = document.querySelector('.globe-plane');
+      // Centre of the (rotated) button's box = the marker anchor, in container pixels.
+      const r = el.getBoundingClientRect();
+      const c = map.getContainer().getBoundingClientRect();
+      const { lng, lat } = map.unproject([(r.left + r.right) / 2 - c.left, (r.top + r.bottom) / 2 - c.top]);
+      const a = map.project([lng, lat]);
+      const b = map.project([lng, lat + 0.5]);
+      return {
+        matrix: getComputedStyle(el).transform,
+        iconMatrix: getComputedStyle(el.querySelector('svg')).transform,
+        north: (Math.atan2(b.x - a.x, -(b.y - a.y)) * 180) / Math.PI,
+        bearing: map.getBearing(),
+      };
+    })()`);
+    assert.equal(probe.bearing, bearing);
+    const screen = angle(probe.matrix) + angle(probe.iconMatrix);
+    const wanted = expected.headingDeg + probe.north;
+    assert.ok(
+      gapDeg(screen, wanted) <= 1,
+      `bearing ${bearing}: nose at ${screen}°, expected heading + north ${wanted}°`,
+    );
+  }
+  await page.evaluate(`document.querySelector('.globe-canvas').__flapsGlobe.map.jumpTo({ bearing: 0 })`);
+  void plane.correction;
+  void plane.matrix;
+  void plane.iconMatrix;
+
+  // Keyboard rotation is disabled like drag and touch: Shift+Arrow keeps the bearing at 0.
+  await page.locator('canvas.maplibregl-canvas').focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForTimeout(400);
+  assert.equal(
+    await page.evaluate<number>(`document.querySelector('.globe-canvas').__flapsGlobe.map.getBearing()`),
+    0,
+    'Shift+Arrow must not rotate the map',
+  );
 
   // Reduced motion: no transition. Safe area and geometry.
   assert.equal(
@@ -233,6 +275,7 @@ async function keyboardSuite(browser: import('playwright').Browser, srv: Server)
   assert.ok((await active(page)).includes('globe-stage'), `fallback focus, got ${await active(page)}`);
 
   assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate<string[]>('window.__csp'), [], 'zero CSP violations');
   await ctx.close();
   process.stdout.write('PASS e2e (sheet): keyboard, focus, rotation, progress, drag, reduced motion, trips list\n');
 }
@@ -283,6 +326,79 @@ async function motionSuite(browser: import('playwright').Browser, srv: Server): 
 
 const WATCHDOG_MS = 5 * 60_000;
 
+const CSP_PROBE =
+  "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.effectiveDirective+':'+e.blockedURI));";
+
+/**
+ * WebKit: sheet opened from "Trajets" by keyboard, Escape, focus restored, reduced motion, 375/390 px, zero CSP
+ * violation. With WebGL, also the plane button. Opt-out for hosts without WebKit libraries: FLAPS_E2E_SKIP_WEBKIT=1.
+ */
+async function webkitSuite(srv: Server): Promise<void> {
+  const browser = await webkit.launch({ headless: true });
+  try {
+    for (const width of [375, 390]) {
+      const ctx = await newContext(browser, srv, { reducedMotion: 'reduce', width });
+      const page = await ctx.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.addInitScript(CSP_PROBE);
+      await page.clock.setFixedTime(NOW_MS);
+      await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
+      await page.waitForSelector(
+        '.globe-stage[data-globe-status="ready"], .globe-stage[data-globe-status="no-webgl"]',
+        {
+          timeout: 15_000,
+        },
+      );
+      const webgl = (await page.getAttribute('.globe-stage', 'data-webgl')) === '1';
+
+      // Trips sheet, keyboard only.
+      await page.getByRole('button', { name: 'Trajets' }).focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.bottom-sheet[data-snap="open"] #trips-sheet-title');
+      assert.equal(await active(page), 'trips-sheet-title', `WebKit ${width}: focus on the title`);
+      await waitForExpr(page, `document.querySelectorAll('.bottom-sheet .flight-row').length === 12`);
+      assert.equal(
+        await page.evaluate<string>(`getComputedStyle(document.querySelector('.bottom-sheet')).transitionDuration`),
+        '0s',
+        `WebKit ${width}: reduced motion`,
+      );
+      const w = await page.evaluate<{ sw: number; iw: number; content: number }>(`(() => {
+        const c = document.querySelector('.bottom-sheet-content');
+        return { sw: document.documentElement.scrollWidth, iw: window.innerWidth, content: c.scrollWidth - c.clientWidth };
+      })()`);
+      assert.ok(w.sw <= w.iw && w.content <= 0, `WebKit ${width}: horizontal overflow ${JSON.stringify(w)}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[role="dialog"]', { state: 'detached' });
+      assert.equal(
+        await page.evaluate<boolean>(`document.activeElement?.textContent === 'Trajets'`),
+        true,
+        `WebKit ${width}: focus restored on Trajets`,
+      );
+
+      if (webgl) {
+        await waitForExpr(page, `document.querySelectorAll('.globe-plane').length === 1`);
+        await page.locator('.globe-plane').focus();
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('.bottom-sheet[data-snap="peek"] #flight-sheet-title');
+        assert.equal(await active(page), 'flight-sheet-title', `WebKit ${width}: focus on the flight title`);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[role="dialog"]', { state: 'detached' });
+        assert.ok((await active(page)).includes('globe-plane'), `WebKit ${width}: focus restored on the plane`);
+      }
+
+      assert.deepEqual(await page.evaluate<string[]>('window.__csp'), [], `WebKit ${width}: CSP violations`);
+      assert.deepEqual(errors, [], `WebKit ${width}: page errors`);
+      await ctx.close();
+      process.stdout.write(
+        `PASS e2e (sheet, WebKit ${width}px, WebGL=${webgl ? 1 : 0}): Trajets by keyboard, Escape, focus restored, reduced motion, no overflow, 0 CSP violation${webgl ? ', plane' : ''}\n`,
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main(): Promise<void> {
   const watchdog = setTimeout(() => {
     process.stderr.write('sheet e2e watchdog: aborting\n');
@@ -294,6 +410,12 @@ async function main(): Promise<void> {
     await keyboardSuite(browser, srv);
     await widthSuite(browser, srv);
     await motionSuite(browser, srv);
+    if (process.env.FLAPS_E2E_SKIP_WEBKIT === '1') {
+      // Explicit, logged opt-out for hosts without WebKit system libraries. CI never sets it.
+      process.stdout.write('SKIP e2e (sheet, WebKit): FLAPS_E2E_SKIP_WEBKIT=1\n');
+    } else {
+      await webkitSuite(srv);
+    }
   } finally {
     clearTimeout(watchdog);
     await browser.close();
