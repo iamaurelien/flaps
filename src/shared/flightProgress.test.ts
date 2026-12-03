@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { computeFlightProgress, formatProgressPercent, type ProgressFlight } from './flightProgress.ts';
 import { haversineKm } from './geo.ts';
 
@@ -35,46 +34,47 @@ const headingGap = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 18
 describe('computeFlightProgress', () => {
   it('is before departure: fraction 0, parked at the origin', () => {
     const p = computeFlightProgress(flight(), DEP - 30 * MIN);
-    assert.equal(p.phase, 'before');
-    assert.equal(p.fraction, 0);
-    assert.ok(Math.abs(p.position[0] - CDG.lon) < 1e-6 && Math.abs(p.position[1] - CDG.lat) < 1e-6);
-    assert.equal(p.flownKm, 0);
-    assert.equal(p.remainingKm, p.totalKm);
+    expect(p.phase).toBe('before');
+    expect(p.fraction).toBe(0);
+    expect(p.position[0]).toBeCloseTo(CDG.lon, 6);
+    expect(p.position[1]).toBeCloseTo(CDG.lat, 6);
+    expect(p.flownKm).toBe(0);
+    expect(p.remainingKm).toBe(p.totalKm);
   });
 
   it('starts exactly at departure', () => {
     const p = computeFlightProgress(flight({ status: 'active' }), DEP);
-    assert.equal(p.phase, 'airborne');
-    assert.equal(p.fraction, 0);
+    expect(p.phase).toBe('airborne');
+    expect(p.fraction).toBe(0);
   });
 
   it('heads 259.13° at the half-way point of CDG→JFK (independent reference value)', () => {
     const p = computeFlightProgress(flight({ status: 'active' }), (DEP + ARR) / 2);
-    assert.equal(p.phase, 'airborne');
-    assert.equal(p.fraction, 0.5);
-    assert.ok(Math.abs(p.headingDeg - 259.13) < 0.05, `heading ${p.headingDeg}`);
+    expect(p.phase).toBe('airborne');
+    expect(p.fraction).toBe(0.5);
+    expect(p.headingDeg).toBeCloseTo(259.13, 1);
     // Great-circle midpoint (reference: 51.6086°N, 38.8839°W).
-    assert.ok(Math.abs(p.position[1] - 51.6086) < 0.01, `lat ${p.position[1]}`);
-    assert.ok(Math.abs(p.position[0] + 38.8839) < 0.01, `lon ${p.position[0]}`);
-    assert.ok(Math.abs(p.flownKm - p.remainingKm) < 1e-6);
+    expect(p.position[1]).toBeCloseTo(51.6086, 2);
+    expect(p.position[0]).toBeCloseTo(-38.8839, 2);
+    expect(p.flownKm).toBeCloseTo(p.remainingKm, 6);
   });
 
   it('applies the delay when no actual times are known', () => {
     const p = computeFlightProgress(flight({ delayMinutes: 60 }), DEP + 30 * MIN);
-    assert.equal(p.phase, 'before');
-    assert.equal(p.departureMs, DEP + 60 * MIN);
-    assert.equal(p.arrivalMs, ARR + 60 * MIN);
+    expect(p.phase).toBe('before');
+    expect(p.departureMs).toBe(DEP + 60 * MIN);
+    expect(p.arrivalMs).toBe(ARR + 60 * MIN);
   });
 
   it('prefers actual times over scheduled + delay (AF1234 at NOW: 155 of 480 minutes)', () => {
     const f = flight({ status: 'active', delayMinutes: 25, actualDeparture: iso(DEP + 25 * MIN) });
     const now = Date.parse('2026-06-15T12:00:00.000Z');
     const p = computeFlightProgress(f, now);
-    assert.equal(p.phase, 'airborne');
-    assert.ok(Math.abs(p.fraction - 155 / 480) < 1e-12);
-    assert.equal(formatProgressPercent(p.fraction), '32\u202F%');
-    assert.ok(Math.abs(p.flownKm + p.remainingKm - p.totalKm) < 1e-9);
-    assert.ok(Math.abs(p.totalKm - haversineKm(CDG.lat, CDG.lon, JFK.lat, JFK.lon)) < 1e-9);
+    expect(p.phase).toBe('airborne');
+    expect(p.fraction).toBeCloseTo(155 / 480, 12);
+    expect(formatProgressPercent(p.fraction)).toBe('32\u202F%');
+    expect(p.flownKm + p.remainingKm).toBeCloseTo(p.totalKm, 9);
+    expect(p.totalKm).toBeCloseTo(haversineKm(CDG.lat, CDG.lon, JFK.lat, JFK.lon), 9);
   });
 
   it('uses the actual arrival when it differs from schedule + delay', () => {
@@ -84,44 +84,47 @@ describe('computeFlightProgress', () => {
       actualArrival: iso(ARR - 20 * MIN),
       delayMinutes: 10,
     });
-    assert.equal(computeFlightProgress(f, ARR - 21 * MIN).phase, 'airborne');
-    assert.equal(computeFlightProgress(f, ARR - 20 * MIN).phase, 'after');
+    expect(computeFlightProgress(f, ARR - 21 * MIN).phase).toBe('airborne');
+    expect(computeFlightProgress(f, ARR - 20 * MIN).phase).toBe('after');
   });
 
   it('is after arrival: fraction 1, parked at the destination, nothing left to fly', () => {
     const p = computeFlightProgress(flight({ status: 'landed' }), ARR + 5 * 60 * MIN);
-    assert.equal(p.phase, 'after');
-    assert.equal(p.fraction, 1);
-    assert.ok(Math.abs(p.position[0] - JFK.lon) < 1e-6 && Math.abs(p.position[1] - JFK.lat) < 1e-6);
-    assert.equal(p.remainingKm, 0);
-    assert.ok(p.headingDeg >= 0 && p.headingDeg < 360);
+    expect(p.phase).toBe('after');
+    expect(p.fraction).toBe(1);
+    expect(p.position[0]).toBeCloseTo(JFK.lon, 6);
+    expect(p.position[1]).toBeCloseTo(JFK.lat, 6);
+    expect(p.remainingKm).toBe(0);
+    expect(p.headingDeg).toBeGreaterThanOrEqual(0);
+    expect(p.headingDeg).toBeLessThan(360);
   });
 
   it('measures a diverted flight towards its diversion airport', () => {
     const p = computeFlightProgress(flight({ status: 'diverted', divertedTo: BOS }), ARR + MIN);
-    assert.equal(p.fraction, 1);
-    assert.ok(Math.abs(p.position[0] - BOS.lon) < 1e-6 && Math.abs(p.position[1] - BOS.lat) < 1e-6);
-    assert.ok(Math.abs(p.totalKm - haversineKm(CDG.lat, CDG.lon, BOS.lat, BOS.lon)) < 1e-9);
+    expect(p.fraction).toBe(1);
+    expect(p.position[0]).toBeCloseTo(BOS.lon, 6);
+    expect(p.position[1]).toBeCloseTo(BOS.lat, 6);
+    expect(p.totalKm).toBeCloseTo(haversineKm(CDG.lat, CDG.lon, BOS.lat, BOS.lon), 9);
   });
 
   it('never moves a cancelled flight', () => {
     const p = computeFlightProgress(flight({ status: 'cancelled' }), (DEP + ARR) / 2);
-    assert.equal(p.phase, 'before');
-    assert.equal(p.fraction, 0);
-    assert.equal(p.flownKm, 0);
+    expect(p.phase).toBe('before');
+    expect(p.fraction).toBe(0);
+    expect(p.flownKm).toBe(0);
   });
 
   it('handles a zero or negative duration without dividing by zero', () => {
     const f = flight({ scheduledArrival: iso(DEP) });
-    assert.equal(computeFlightProgress(f, DEP - MIN).fraction, 0);
-    assert.equal(computeFlightProgress(f, DEP + MIN).fraction, 1);
+    expect(computeFlightProgress(f, DEP - MIN).fraction).toBe(0);
+    expect(computeFlightProgress(f, DEP + MIN).fraction).toBe(1);
   });
 
   it('handles a zero-length route (origin = destination)', () => {
     const p = computeFlightProgress(flight({ destination: CDG }), (DEP + ARR) / 2);
-    assert.equal(p.totalKm, 0);
-    assert.equal(p.headingDeg, 0);
-    assert.ok(Math.abs(p.position[1] - CDG.lat) < 1e-9);
+    expect(p.totalKm).toBe(0);
+    expect(p.headingDeg).toBe(0);
+    expect(p.position[1]).toBeCloseTo(CDG.lat, 9);
   });
 
   it('crosses the antimeridian without a longitude jump (AKL→HNL)', () => {
@@ -130,30 +133,31 @@ describe('computeFlightProgress', () => {
     for (let i = 1; i <= 100; i++) {
       const lon = computeFlightProgress(f, DEP + ((ARR - DEP) * i) / 100).position[0];
       const jump = Math.abs(lon - prev);
-      assert.ok(jump < 5 || Math.abs(jump - 360) < 5, `lon jump ${prev} → ${lon}`);
+      expect(Math.min(jump, Math.abs(jump - 360))).toBeLessThan(5);
       prev = lon;
     }
     const mid = computeFlightProgress(f, (DEP + ARR) / 2);
-    assert.ok(mid.headingDeg > 0 && mid.headingDeg < 90, `NE-bound heading ${mid.headingDeg}`);
+    expect(mid.headingDeg).toBeGreaterThan(0);
+    expect(mid.headingDeg).toBeLessThan(90);
   });
 
   it('keeps the heading continuous along the route and consistent across the 50 % switch', () => {
     const f = flight({ status: 'active' });
     const headings = [0.499999, 0.5, 0.500001].map((k) => computeFlightProgress(f, DEP + (ARR - DEP) * k).headingDeg);
     for (let i = 1; i < headings.length; i++) {
-      assert.ok(headingGap(headings[i - 1] ?? 0, headings[i] ?? 0) < 0.001, `heading step ${headings}`);
+      expect(headingGap(headings[i - 1] ?? 0, headings[i] ?? 0)).toBeLessThan(0.001);
     }
     // Westbound from the start, turning towards the south-west.
-    assert.ok(headingGap(computeFlightProgress(f, DEP + 1).headingDeg, 292) < 3);
-    assert.ok(headingGap(computeFlightProgress(f, ARR - 1).headingDeg, 233) < 5);
+    expect(headingGap(computeFlightProgress(f, DEP + 1).headingDeg, 292)).toBeLessThan(3);
+    expect(headingGap(computeFlightProgress(f, ARR - 1).headingDeg, 233)).toBeLessThan(5);
   });
 });
 
 describe('formatProgressPercent', () => {
   it('rounds to whole percent with a narrow no-break space', () => {
-    assert.equal(formatProgressPercent(0), '0\u202F%');
-    assert.equal(formatProgressPercent(0.5), '50\u202F%');
-    assert.equal(formatProgressPercent(0.3229), '32\u202F%');
-    assert.equal(formatProgressPercent(1), '100\u202F%');
+    expect(formatProgressPercent(0)).toBe('0\u202F%');
+    expect(formatProgressPercent(0.5)).toBe('50\u202F%');
+    expect(formatProgressPercent(0.3229)).toBe('32\u202F%');
+    expect(formatProgressPercent(1)).toBe('100\u202F%');
   });
 });

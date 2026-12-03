@@ -35,6 +35,14 @@
   --dur-press: 120ms;
   --dur-ui: 180ms;
   --dur-flap: 90ms;
+  --dur-sheet: 240ms;
+
+  /* Space reserved above the content for the fixed TabBar */
+  --tabbar-space: calc(84px + env(safe-area-inset-bottom));
+
+  /* Bottom sheet geometry (preview and open detents) */
+  --sheet-peek-h: 136px;
+  --sheet-open-h: 62dvh;
 
   /* Default dark "Cockpit" theme */
   color-scheme: dark;

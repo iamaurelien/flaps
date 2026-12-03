@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { FlightList } from '../../shared/flights.ts';
+import type { Flight, FlightList } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
+import type { SheetSnap } from '../../shared/sheetSnap.ts';
 import { getJson } from '../api.ts';
 import { SplitFlap } from '../components/SplitFlap.tsx';
+import { FlightSheet } from '../globe/FlightSheet.tsx';
 import type { GlobeController } from '../globe/map.ts';
 import { hasWebGLSupport } from '../globe/support.ts';
+import { TripsSheet } from '../globe/TripsSheet.tsx';
 
 type GlobeStatus = 'loading' | 'ready' | 'no-webgl' | 'error';
+type SheetView = { kind: 'flight'; id: string } | { kind: 'trips' } | null;
 
 export function GlobeScreen() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -22,6 +26,8 @@ export function GlobeScreen() {
   const [contextLost, setContextLost] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [flights, setFlights] = useState<FlightList | null>(null);
+  const [sheet, setSheet] = useState<SheetView>(null);
+  const [snap, setSnap] = useState<SheetSnap>('peek');
 
   useEffect(() => {
     const ac = new AbortController();
@@ -50,6 +56,15 @@ export function GlobeScreen() {
           onBasemapUnavailable: (u) => !cancelled && setOffline(u),
           onContextLost: (lost) => !cancelled && setContextLost(lost),
           onNeedsRecreate: () => !cancelled && setAttempt((n) => n + 1),
+          onSelectFlight: (flight) => {
+            if (cancelled) return;
+            if (flight) {
+              setSheet({ kind: 'flight', id: flight.id });
+              setSnap('peek');
+            } else {
+              setSheet((prev) => (prev?.kind === 'flight' ? null : prev));
+            }
+          },
         });
         controllerRef.current = ctrl;
         if (flightsRef.current) ctrl.setFlights(flightsRef.current);
@@ -67,6 +82,26 @@ export function GlobeScreen() {
     if (flights && controllerRef.current) controllerRef.current.setFlights(flights);
   }, [flights]);
 
+  const allFlights: Flight[] = flights ? [...flights.upcoming, ...flights.past] : [];
+  const sheetFlight = sheet?.kind === 'flight' ? (allFlights.find((f) => f.id === sheet.id) ?? null) : null;
+
+  const closeSheet = () => {
+    controllerRef.current?.selectFlight(null);
+    setSheet(null);
+  };
+  const openTrips = () => {
+    controllerRef.current?.selectFlight(null);
+    setSheet({ kind: 'trips' });
+    setSnap('open');
+  };
+  const pickFlight = (flight: Flight) => {
+    // The map highlights and flies to the flight; a cancelled flight has no arc but still gets its sheet.
+    controllerRef.current?.selectFlight(flight.id);
+    controllerRef.current?.flyToFlight(flight.id);
+    setSheet({ kind: 'flight', id: flight.id });
+    setSnap('peek');
+  };
+
   const arcCount = flights ? [...flights.upcoming, ...flights.past].filter((f) => f.status !== 'cancelled').length : 0;
 
   return (
@@ -76,12 +111,24 @@ export function GlobeScreen() {
       data-webgl={webgl ? '1' : '0'}
       data-globe-status={status}
       data-globe-arcs={arcCount}
+      data-sheet={sheet ? snap : 'none'}
     >
       {webgl && <div ref={containerRef} class="globe-canvas" />}
       <header class="globe-header">
         <div class="globe-header-bar">
           <h1 class="globe-title">{fr.globe.title}</h1>
-          <SplitFlap value={fr.globe.flapCode} length={fr.globe.flapCode.length} size="sm" label={fr.globe.title} />
+          <div class="globe-header-actions">
+            <button
+              type="button"
+              class="btn btn--secondary globe-trips-btn"
+              aria-haspopup="dialog"
+              aria-expanded={sheet?.kind === 'trips'}
+              onClick={openTrips}
+            >
+              {fr.globe.tripsButton}
+            </button>
+            <SplitFlap value={fr.globe.flapCode} length={fr.globe.flapCode.length} size="sm" label={fr.globe.title} />
+          </div>
         </div>
       </header>
       {webgl && offline && (
@@ -123,6 +170,12 @@ export function GlobeScreen() {
             </button>
           </div>
         </div>
+      )}
+      {sheet?.kind === 'flight' && sheetFlight && (
+        <FlightSheet flight={sheetFlight} snap={snap} onSnapChange={setSnap} onClose={closeSheet} />
+      )}
+      {sheet?.kind === 'trips' && (
+        <TripsSheet flights={flights} snap={snap} onSnapChange={setSnap} onClose={closeSheet} onSelect={pickFlight} />
       )}
       {webgl && (
         <aside class="globe-credit" aria-label={fr.globe.creditAriaLabel}>

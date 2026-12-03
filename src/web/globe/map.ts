@@ -9,6 +9,7 @@ import { createAirportLabels, ensureAirportsLayer, setAirportsData } from './air
 import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSelectedArc } from './arcs.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
 import { applyFitPlan, flyToFlightOnGlobe, planFitFlights } from './camera.ts';
+import { createPlaneController } from './plane.ts';
 import { applyGlobePalette, buildBasemapLayers, buildGlobeStyle, readGlobePalette } from './style.ts';
 
 let workerReady = false;
@@ -78,6 +79,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   map.touchZoomRotate.disableRotation();
 
   const labels = createAirportLabels(map);
+  const planes = createPlaneController(map, (id) => selectFlight(id));
 
   const selectFlight = (nextId: string | null): void => {
     if (destroyed) return;
@@ -110,6 +112,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     ensureArcsLayers(map, palette);
     ensureAirportsLayer(map, palette);
     if (selectedId && !flightById.has(selectedId)) selectFlight(null);
+    planes.setFlights(list);
 
     const features: ArcFeature[] = [];
     for (const source of sources) {
@@ -230,7 +233,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   canvas.addEventListener('webglcontextrestored', onRestored);
   document.addEventListener('visibilitychange', onVis);
 
-  const handle = { map, selectFlight, flyToFlight, getArcsData: () => lastArcsData };
+  const handle = { map, selectFlight, flyToFlight, getArcsData: () => lastArcsData, getPlanes: planes.getPlanes };
   (container as unknown as Record<string, unknown>).__flapsGlobe = handle;
 
   return {
@@ -248,6 +251,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
       abort.abort();
       clearTimer();
       labels.clear();
+      planes.destroy();
       themeObserver.disconnect();
       mq.removeEventListener('change', syncPalette);
       window.removeEventListener('offline', onOffline);

@@ -1,0 +1,148 @@
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import { Marker } from 'maplibre-gl';
+import { computeFlightProgress, type FlightProgress } from '../../shared/flightProgress.ts';
+import type { Flight, FlightList } from '../../shared/flights.ts';
+import { fr } from '../../shared/i18n/fr.ts';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const REFRESH_MS = 30_000;
+/** Latitude step (degrees) used to find where north points on screen. */
+const NORTH_PROBE_DEG = 0.5;
+
+export interface PlaneSnapshot {
+  flightId: string;
+  /** Rotation handed to the MapLibre marker: the compass heading of the flight. */
+  rotation: number;
+  /** Extra screen rotation that makes the heading true on the globe (meridians converge). */
+  northCorrection: number;
+  progress: FlightProgress;
+}
+
+export interface PlaneController {
+  setFlights: (list: FlightList) => void;
+  getPlanes: () => PlaneSnapshot[];
+  destroy: () => void;
+}
+
+interface PlaneEntry {
+  progress: FlightProgress;
+  marker: Marker;
+  icon: SVGSVGElement;
+  correction: number;
+}
+
+function buildIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'globe-plane-icon');
+  const path = document.createElementNS(SVG_NS, 'path');
+  // Nose up (north), swept wings, tail fins.
+  path.setAttribute(
+    'd',
+    'M16 2.5l2.4 9.2 10.1 6.1v3.4l-10.1-2.6-.9 6.4 3.2 2.5v2.4L16 28.6l-4.7 1v-2.4l3.2-2.5-.9-6.4-10.1 2.6v-3.4l10.1-6.1L16 2.5z',
+  );
+  svg.append(path);
+  return svg;
+}
+
+/** Screen angle (degrees clockwise from "up") of geographic north at a point of the globe. */
+function screenNorthAngle(map: MapLibreMap, lon: number, lat: number): number {
+  const dir = lat + NORTH_PROBE_DEG > 89 ? -1 : 1;
+  const a = map.project([lon, lat]);
+  const b = map.project([lon, lat + dir * NORTH_PROBE_DEG]);
+  const dx = (b.x - a.x) * dir;
+  const dy = (b.y - a.y) * dir;
+  if (dx === 0 && dy === 0) return 0;
+  return (Math.atan2(dx, -dy) * 180) / Math.PI;
+}
+
+/**
+ * DOM marker for each airborne flight, placed at its estimated position (no live data before J4).
+ * The marker is a real `<button>`: keyboard reachable, and it opens the flight sheet.
+ */
+export function createPlaneController(
+  map: MapLibreMap,
+  onActivate: (flightId: string) => void,
+  now: () => number = Date.now,
+): PlaneController {
+  const planes = new Map<string, PlaneEntry>();
+  let list: FlightList | null = null;
+
+  const syncCorrection = () => {
+    for (const plane of planes.values()) {
+      const [lon, lat] = plane.progress.position;
+      plane.correction = screenNorthAngle(map, lon, lat);
+      plane.icon.style.setProperty('--north-correction', `${plane.correction.toFixed(2)}deg`);
+    }
+  };
+
+  const refresh = () => {
+    if (!list) return;
+    const nowMs = now();
+    const live = new Map<string, { flight: Flight; progress: FlightProgress }>();
+    for (const flight of list.upcoming) {
+      if (flight.status !== 'active') continue;
+      const progress = computeFlightProgress(flight, nowMs);
+      if (progress.phase === 'airborne') live.set(flight.id, { flight, progress });
+    }
+    for (const [id, plane] of planes) {
+      if (live.has(id)) continue;
+      plane.marker.remove();
+      planes.delete(id);
+    }
+    for (const [id, { flight, progress }] of live) {
+      let plane = planes.get(id);
+      if (!plane) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'globe-plane';
+        el.setAttribute('aria-label', fr.globe.planeLabel(flight.flightNumber));
+        el.dataset.flightId = id;
+        const icon = buildIcon();
+        el.append(icon);
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          onActivate(id);
+        });
+        const marker = new Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' })
+          .setLngLat(progress.position as [number, number])
+          .addTo(map);
+        plane = { progress, marker, icon, correction: 0 };
+        planes.set(id, plane);
+      }
+      plane.progress = progress;
+      plane.marker.setLngLat(progress.position as [number, number]);
+      plane.marker.setRotation(progress.headingDeg);
+    }
+    syncCorrection();
+  };
+
+  const onVisible = () => {
+    if (!document.hidden) refresh();
+  };
+  const timer = window.setInterval(onVisible, REFRESH_MS);
+  document.addEventListener('visibilitychange', onVisible);
+  map.on('move', syncCorrection);
+
+  return {
+    setFlights: (next) => {
+      list = next;
+      refresh();
+    },
+    getPlanes: () =>
+      [...planes.entries()].map(([flightId, p]) => ({
+        flightId,
+        rotation: p.marker.getRotation(),
+        northCorrection: p.correction,
+        progress: p.progress,
+      })),
+    destroy: () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      map.off('move', syncCorrection);
+      for (const plane of planes.values()) plane.marker.remove();
+      planes.clear();
+    },
+  };
+}

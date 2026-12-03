@@ -31,7 +31,7 @@ Thème par défaut via `prefers-color-scheme`, surcharge `data-theme` sur `<html
 - **Ombres neutres uniquement** : `--shadow-sm` et `--shadow-flap` ; aucune ombre colorée.
 
 ## 4. Mouvement, tactile et accessibilité
-- **Courbes** : `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)` ; durées `--dur-press: 120ms`, `--dur-ui: 180ms`, `--dur-flap: 90ms`.
+- **Courbes** : `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)` ; durées `--dur-press: 120ms`, `--dur-ui: 180ms`, `--dur-flap: 90ms`, `--dur-sheet: 240ms` (feuille basse, `--ease-out`, instantanée sous reduced-motion).
 - **Règles** : uniquement `transform` et `opacity`, jamais `transition: all` ni `ease-in`, `:active { transform: scale(0.97) }` sur boutons, hovers protégés par `@media (hover: hover) and (pointer: fine)`, `:focus-visible` à `2px solid var(--accent)`, `prefers-reduced-motion: reduce` respecté partout (SplitFlap instantané).
 - **Mobile iOS standalone** : `viewport-fit=cover`, safe areas, `min-height: 100dvh`, cibles ≥ 44 px, inputs ≥ 16 px, `touch-action: manipulation`, navigation hash `#/...`.
 

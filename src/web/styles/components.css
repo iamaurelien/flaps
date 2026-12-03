@@ -1070,3 +1070,248 @@
   pointer-events: none;
   box-shadow: var(--shadow-sm);
 }
+
+/* Globe: trips button and estimated-position plane (J3c) */
+.globe-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: auto;
+}
+.globe-trips-btn {
+  width: auto;
+  padding-inline: var(--space-3);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-sm);
+}
+.globe-plane {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.globe-plane:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.globe-plane-icon {
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transform: rotate(var(--north-correction, 0deg));
+  pointer-events: none;
+}
+.globe-stage[data-sheet="peek"] .globe-credit {
+  bottom: calc(var(--tabbar-space) + var(--sheet-peek-h) + var(--space-1));
+}
+.globe-stage[data-sheet="open"] .globe-credit {
+  bottom: calc(var(--tabbar-space) + var(--sheet-open-h) + var(--space-1));
+}
+
+/* Bottom sheet (J3c): two detents, translateY only */
+.bottom-sheet-dock {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--tabbar-space);
+  z-index: 15;
+  height: var(--sheet-open-h);
+  max-width: 480px;
+  margin-inline: auto;
+  overflow: hidden;
+  contain: layout paint style;
+  pointer-events: none;
+}
+.bottom-sheet {
+  --sheet-y: 0px;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  transform: translateY(var(--sheet-y));
+  transition: transform var(--dur-sheet) var(--ease-out);
+  will-change: transform;
+}
+.bottom-sheet[data-snap="peek"] {
+  --sheet-y: calc(var(--sheet-open-h) - var(--sheet-peek-h));
+}
+.bottom-sheet[data-snap="closed"] {
+  --sheet-y: var(--sheet-open-h);
+}
+.bottom-sheet.is-dragging {
+  transition: none;
+}
+.bottom-sheet-drag {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
+  touch-action: none;
+  user-select: none;
+}
+.bottom-sheet-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+}
+.bottom-sheet-grip {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.bottom-sheet-close {
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+}
+.bottom-sheet-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 34px;
+}
+.bottom-sheet-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.bottom-sheet-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-cell);
+}
+.bottom-sheet-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  contain: layout style;
+  padding: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet,
+  .progress-fill {
+    transition: none;
+  }
+}
+
+/* Flight sheet content (J3c) */
+.flight-sheet-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.flight-sheet-route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 20px;
+}
+.progress {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.progress-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--dur-sheet) var(--ease-out);
+}
+.flight-sheet-estimate {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-secondary);
+}
+.flight-sheet-percent {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.flight-sheet-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin: 0;
+}
+.flight-sheet-leg,
+.flight-sheet-facts > div {
+  min-width: 0;
+}
+.flight-sheet-leg dt,
+.flight-sheet-facts dt {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.flight-sheet-leg dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: 0;
+}
+.flight-sheet-time {
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+  font-weight: 700;
+}
+.flight-sheet-place {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-secondary);
+}
+.flight-sheet-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.flight-sheet-facts dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+.flight-sheet-note {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}

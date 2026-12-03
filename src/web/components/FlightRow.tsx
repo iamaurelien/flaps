@@ -13,11 +13,14 @@ import { SplitFlap } from './SplitFlap.tsx';
 
 export interface FlightRowProps {
   flight: Flight;
-  onDelete: (id: string) => Promise<void>;
-  deleting: boolean;
+  /** Without `onDelete` the row is read-only (no delete button), e.g. in the globe trip list. */
+  onDelete?: (id: string) => Promise<void>;
+  deleting?: boolean;
+  /** Called on activation of the row link; the detail view does not exist yet, so nothing navigates. */
+  onSelect?: (flight: Flight) => void;
 }
 
-export function FlightRow({ flight, onDelete, deleting }: FlightRowProps) {
+export function FlightRow({ flight, onDelete, deleting = false, onSelect }: FlightRowProps) {
   const [confirming, setConfirming] = useState(false);
   const depTime = formatFlightTime(flight.scheduledDeparture, flight.origin.tz);
   const arrTime = formatFlightTime(flight.scheduledArrival, flight.destination.tz);
@@ -35,8 +38,9 @@ export function FlightRow({ flight, onDelete, deleting }: FlightRowProps) {
           href={`#/flights/${flight.id}`}
           class="flight-row-main"
           onClick={(e) => {
-            // Detail view arrives in J3/J4; keep row focusable and navigable without jumping away.
+            // Detail view arrives in J4; keep row focusable and navigable without jumping away.
             e.preventDefault();
+            onSelect?.(flight);
           }}
         >
           <SplitFlap value={destIata} length={3} size="sm" label={destIata} class="flight-row-flap" />
@@ -51,36 +55,38 @@ export function FlightRow({ flight, onDelete, deleting }: FlightRowProps) {
           </div>
         </a>
 
-        <div class="flight-row-actions">
-          {confirming ? (
-            <div class="flight-row-confirm">
+        {onDelete && (
+          <div class="flight-row-actions">
+            {confirming ? (
+              <div class="flight-row-confirm">
+                <button
+                  type="button"
+                  class="btn-inline btn-inline--danger"
+                  disabled={deleting}
+                  onClick={async () => {
+                    await onDelete(flight.id);
+                    setConfirming(false);
+                  }}
+                >
+                  {fr.flights.deleteConfirm}
+                </button>
+                <button type="button" class="btn-inline" disabled={deleting} onClick={() => setConfirming(false)}>
+                  {fr.flights.deleteCancel}
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                class="btn-inline btn-inline--danger"
+                class="icon-btn"
+                aria-label={fr.flights.deleteButton(flight.flightNumber)}
                 disabled={deleting}
-                onClick={async () => {
-                  await onDelete(flight.id);
-                  setConfirming(false);
-                }}
+                onClick={() => setConfirming(true)}
               >
-                {fr.flights.deleteConfirm}
+                <TrashIcon />
               </button>
-              <button type="button" class="btn-inline" disabled={deleting} onClick={() => setConfirming(false)}>
-                {fr.flights.deleteCancel}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label={fr.flights.deleteButton(flight.flightNumber)}
-              disabled={deleting}
-              onClick={() => setConfirming(true)}
-            >
-              <TrashIcon />
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div class="flight-row-sub">
