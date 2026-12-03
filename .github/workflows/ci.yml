@@ -143,6 +143,8 @@ jobs:
         timeout-minutes: 4
       - run: npm run test:e2e:globe
         timeout-minutes: 10
+      - run: npm run test:e2e:sheet
+        timeout-minutes: 5
       - run: npm run perf:globe
         timeout-minutes: 10
       - uses: actions/upload-artifact@v4

@@ -301,6 +301,9 @@ async function runScenario(
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate });
 
+  // Pin Date.now to the server's NOW so AF1234 is airborne (plane marker + sheet in the scenario).
+  // `page.clock` would also freeze performance.now(), which breaks the trace marks, so only Date.now is patched.
+  await page.addInitScript(`Date.now = () => ${NOW_MS};`);
   await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
   await page.waitForSelector(`[data-globe-status="ready"][data-globe-arcs="${expectedArcs}"]`, { timeout: 20_000 });
   // Arcs are applied in time slices after `ready`: wait for the full set, then for tiles and style.
@@ -353,11 +356,27 @@ async function runScenario(
       `(() => { const h = document.querySelector('.globe-canvas').__flapsGlobe; const f = h.getArcsData().features; for (let i = 0; i < 5; i++) h.selectFlight(f[i * 7].id); h.selectFlight(null); return true; })()`,
     );
   }
+  // J3c: open the flight sheet (preview, then open detent), then pan the map again with the sheet up.
+  if (expectedArcs > 0) {
+    await page.locator('.globe-plane').click();
+    await page.waitForSelector('.bottom-sheet[data-snap="peek"]');
+    await page.getByRole('button', { name: 'Déployer la feuille' }).click();
+    await page.waitForSelector('.bottom-sheet[data-snap="open"]');
+    await page.waitForTimeout(500);
+    await page.mouse.move(195, 150);
+    await page.mouse.down();
+    const panStart = Date.now();
+    while (Date.now() - panStart < 1000) {
+      const t = (Date.now() - panStart) / 1000;
+      await page.mouse.move(195 + Math.sin(t * Math.PI) * 70, 150 + t * 20);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.up();
+  }
   await page.evaluate(`performance.mark('${END_MARK}')`);
   const own = await page.evaluate<OwnCodeMs>(
     `(() => { const max = (n) => Math.max(0, ...performance.getEntriesByName(n).map((e) => e.duration)); return { applyMs: +max('flaps:arcs-apply').toFixed(2), selectMs: +max('flaps:arcs-select').toFixed(2) }; })()`,
   );
-  // J3c extension point: open bottom sheet here (between the drag and END_MARK).
 
   await browser.stopTracing();
   await ctx.close();
