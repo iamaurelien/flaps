@@ -18,8 +18,11 @@ import { createLogger } from '../src/server/logger.ts';
 import { FakeLookup } from '../src/server/lookup/fake.ts';
 
 const OUT_DIR = resolve('docs/screenshots/j2');
+const J3_OUT_DIR = resolve('docs/screenshots/j3');
 const NOW_MS = Date.parse('2026-06-15T12:00:00.000Z');
 const THEMES = ['dark', 'light'] as const;
+const MOCK_TILEJSON =
+  '{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/20260101/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":6}';
 
 async function startShotServer() {
   const dataDir = mkdtempSync(join(tmpdir(), 'flaps-shots-'));
@@ -85,6 +88,9 @@ async function startShotServer() {
 
 interface ShotCase {
   name: string;
+  outDir?: string;
+  viewport?: { width: number; height: number };
+  fullPage?: boolean;
   run: (page: import('playwright').Page, baseUrl: string) => Promise<void>;
 }
 
@@ -131,6 +137,18 @@ const SHOTS: readonly ShotCase[] = [
       await page.waitForSelector('.notice-error');
     },
   },
+  {
+    name: 'globe',
+    outDir: J3_OUT_DIR,
+    viewport: { width: 390, height: 844 },
+    fullPage: false,
+    run: async (page, baseUrl) => {
+      await page.goto(`${baseUrl}/#/globe`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
+      await page.waitForSelector('canvas.maplibregl-canvas');
+      await page.waitForTimeout(400);
+    },
+  },
 ];
 
 async function checkOverflow(page: import('playwright').Page, width: number, label: string): Promise<void> {
@@ -144,10 +162,16 @@ async function checkOverflow(page: import('playwright').Page, width: number, lab
 
 async function main(): Promise<void> {
   mkdirSync(OUT_DIR, { recursive: true });
+  mkdirSync(J3_OUT_DIR, { recursive: true });
   const server = await startShotServer();
   const browser = await chromium.launch({
     headless: true,
-    args: ['--disable-dev-shm-usage', '--disable-gpu'],
+    args: [
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+      '--ignore-gpu-blocklist',
+      '--disable-dev-shm-usage',
+    ],
   });
 
   try {
@@ -158,30 +182,51 @@ async function main(): Promise<void> {
         colorScheme: theme,
         locale: 'fr-FR',
         reducedMotion: 'reduce',
+        serviceWorkers: 'block',
       });
       await context.addCookies([{ name: sessionCookieName(false), value: server.cookieValue, url: server.url }]);
+      await context.route('https://tiles.openfreemap.org/**', (route) => {
+        const isJson = route.request().url() === 'https://tiles.openfreemap.org/planet';
+        return route.fulfill({
+          status: 200,
+          contentType: isJson ? 'application/json' : 'application/x-protobuf',
+          headers: { 'access-control-allow-origin': '*' },
+          body: isJson ? MOCK_TILEJSON : Buffer.alloc(0),
+        });
+      });
       const externalRequests: string[] = [];
 
       for (const shot of SHOTS) {
         const page = await context.newPage();
         page.on('request', (req) => {
           const u = req.url();
-          if (!u.startsWith(server.url) && !u.startsWith('data:') && !u.startsWith('about:')) {
+          if (
+            !u.startsWith(server.url) &&
+            !u.startsWith('https://tiles.openfreemap.org/planet') &&
+            !u.startsWith('data:') &&
+            !u.startsWith('about:')
+          ) {
             externalRequests.push(u);
           }
         });
 
-        await page.setViewportSize({ width: 375, height: 812 });
+        const vp = shot.viewport ?? { width: 375, height: 812 };
+        await page.setViewportSize(vp);
         await shot.run(page, server.url);
         await page.evaluate('document.fonts.ready');
-        await checkOverflow(page, 375, `${shot.name}-${theme}`);
-        await page.screenshot({ path: join(OUT_DIR, `${shot.name}-${theme}.png`), fullPage: true });
+        await checkOverflow(page, vp.width, `${shot.name}-${theme}`);
+        await page.screenshot({
+          path: join(shot.outDir ?? OUT_DIR, `${shot.name}-${theme}.png`),
+          fullPage: shot.fullPage ?? true,
+        });
 
-        await page.setViewportSize({ width: 390, height: 844 });
-        await checkOverflow(page, 390, `${shot.name}-${theme}`);
+        if (!shot.viewport) {
+          await page.setViewportSize({ width: 390, height: 844 });
+          await checkOverflow(page, 390, `${shot.name}-${theme}`);
+        }
 
         await page.close();
-        process.stdout.write(`Captured ${shot.name}-${theme}.png (375px & 390px overflow OK)\n`);
+        process.stdout.write(`Captured ${shot.name}-${theme}.png (${vp.width}px overflow OK)\n`);
       }
 
       if (externalRequests.length > 0) {

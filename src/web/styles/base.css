@@ -116,6 +116,12 @@ p {
   justify-content: center;
 }
 
+.app-shell--bleed {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+}
+
 .screen-header {
   display: flex;
   align-items: center;

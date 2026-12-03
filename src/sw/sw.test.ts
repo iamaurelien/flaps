@@ -42,6 +42,16 @@ describe('SW request routing', () => {
         PRECACHE,
       ),
     ).toBe('bypass');
+    expect(
+      classifyRequest(
+        { url: 'https://tiles.openfreemap.org/planet/20260101_001001_pt/1/1/0.pbf', method: 'GET', mode: 'cors' },
+        ORIGIN,
+        PRECACHE,
+      ),
+    ).toBe('bypass');
+    expect(
+      classifyRequest({ url: 'https://tiles.openfreemap.org/planet', method: 'GET', mode: 'cors' }, ORIGIN, PRECACHE),
+    ).toBe('bypass');
     expect(classifyRequest({ url: 'not-a-url', method: 'GET', mode: 'cors' }, ORIGIN, PRECACHE)).toBe('bypass');
   });
 

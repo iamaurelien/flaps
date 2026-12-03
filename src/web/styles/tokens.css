@@ -56,6 +56,10 @@
   --status-cancelled: #f26b63;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24);
   --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35);
+  --globe-land: #19202a;
+  --globe-ocean: #0e1319;
+  --globe-ice: #232c38;
+  --globe-boundary: #2c3644;
 }
 
 @media (prefers-color-scheme: light) {
@@ -79,6 +83,10 @@
     --status-cancelled: #be2b25;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
     --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25);
+    --globe-land: #ffffff;
+    --globe-ocean: #dde2e0;
+    --globe-ice: #f4f6f5;
+    --globe-boundary: #c4c0b4;
   }
 }
 
@@ -102,6 +110,10 @@
   --status-cancelled: #be2b25;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
   --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25);
+  --globe-land: #ffffff;
+  --globe-ocean: #dde2e0;
+  --globe-ice: #f4f6f5;
+  --globe-boundary: #c4c0b4;
 }
 
 :root[data-theme="dark"] {

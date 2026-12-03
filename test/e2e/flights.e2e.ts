@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
 import { FakeProvider } from '../../src/mock/FakeProvider.ts';
@@ -30,7 +31,7 @@ interface TestServer {
   close: () => Promise<void>;
 }
 
-async function startTestServer(seed: boolean): Promise<TestServer> {
+export async function startTestServer(seed: boolean): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'flaps-e2e-'));
   const db = openDatabase(dataDir);
   const now = () => NOW_MS;
@@ -201,4 +202,7 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  await main();
+}

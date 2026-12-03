@@ -955,3 +955,102 @@
     background: var(--elevated);
   }
 }
+
+/* Globe screen (J3a) */
+.globe-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--bg);
+  overflow: hidden;
+}
+.globe-canvas {
+  position: absolute;
+  inset: 0;
+}
+.globe-header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-4) 0;
+  pointer-events: none;
+}
+.globe-header-bar {
+  max-width: 480px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.globe-title,
+.globe-banner,
+.globe-status-pill,
+.globe-credit {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.globe-title {
+  pointer-events: auto;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+}
+.globe-banner {
+  position: absolute;
+  top: calc(max(var(--space-3), env(safe-area-inset-top)) + 48px);
+  inset-inline: var(--space-4);
+  z-index: 10;
+  max-width: 448px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border-color: var(--border-strong);
+  font-size: var(--text-xs);
+}
+.globe-banner-dot {
+  background: var(--status-delayed);
+}
+.globe-status-pill {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.globe-overlay {
+  position: absolute;
+  inset: 0 0 calc(64px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--bg);
+}
+.globe-card {
+  width: 100%;
+  max-width: 360px;
+}
+.globe-credit {
+  position: absolute;
+  right: var(--space-3);
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  z-index: 10;
+  padding: 2px 8px;
+  border-radius: var(--radius-cell);
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+}
+.globe-credit a {
+  color: var(--text-primary);
+}

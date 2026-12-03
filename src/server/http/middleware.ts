@@ -21,7 +21,7 @@ export function contentSecurityPolicy(): string {
     "style-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https://tiles.openfreemap.org/planet https://tiles.openfreemap.org/planet/",
     "worker-src 'self'",
     "manifest-src 'self'",
     "base-uri 'none'",
