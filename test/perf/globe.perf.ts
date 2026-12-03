@@ -26,6 +26,24 @@ const TRACE_OUT = resolve('artifacts/perf/globe-trace.json');
 const CONTROL_TRACE_OUT = resolve('artifacts/perf/globe-trace-control.json');
 const CPU_RATES = [4, 2] as const;
 const RUNS = 3;
+/**
+ * Trace gates, on the MEDIAN of 3 runs (best-of-3 compares lucky draws: identical `main` code gave
+ * 20.02 / 21.12 / 35.55 ms in run 47201052997), for the phase shared with `main` (flyTo, drag, selections)
+ * and for the whole window with the J3c sheet open:
+ * - blocking: absolute 33 ms budget (plan §6), in software WebGL (CI) and with `--gpu`;
+ * - informative only: +15 % vs the median of `main` measured in the same job. Not blocking in software WebGL:
+ *   `main` alone spread 10.51 / 13.93 / 15.29 ms (46 %) in run 47204018209, wider than the tolerance. It is
+ *   printed, never skipped. SwiftShader is not a GPU: the reliable judge is `npm run perf:globe -- --gpu`.
+ */
+const TRACE_REGRESSION_RATIO = 1.15;
+/** Mark closing the part of the scenario shared with `main` (before the J3c sheet phase). */
+const COMMON_END_MARK = 'flaps-perf-common-end';
+const argValue = (name: string): string | undefined => {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+/** `--no-sheet` replays the scenario without the J3c plane and sheet (used to measure `main`, which has neither). */
+const WITH_SHEET = !process.argv.includes('--no-sheet');
 const TRACE_CATEGORIES = [
   'devtools.timeline',
   'disabled-by-default-devtools.timeline',
@@ -210,6 +228,9 @@ interface RunResult {
   rafP95Ms: number;
   rafMaxMs: number;
   traceJson: string;
+  /** Same metrics restricted to the phase shared with `main` (up to COMMON_END_MARK). */
+  commonMaxBlockingMs: number;
+  commonRafCount: number;
 }
 
 function percentile(sorted: readonly number[], p: number): number {
@@ -219,10 +240,10 @@ function percentile(sorted: readonly number[], p: number): number {
 }
 
 /** Finds the `blink.user_timing` marks bounding the measured scenario (trace-clock µs). */
-function scenarioWindow(events: readonly TraceEvent[]): { start: number; end: number } {
+function scenarioWindow(events: readonly TraceEvent[], endMark = END_MARK): { start: number; end: number } {
   const ts = (name: string): number | undefined => events.find((e) => e.name === name && e.ph === 'I')?.ts;
   const start = ts(START_MARK);
-  const end = ts(END_MARK);
+  const end = ts(endMark);
   assert.ok(start !== undefined && end !== undefined && end > start, 'perf trace lacks scenario marks');
   return { start: start as number, end: end as number };
 }
@@ -238,6 +259,9 @@ function analyzeTrace(rawJson: string, own: OwnCodeMs): RunResult {
     }
   }
   const { start, end } = scenarioWindow(events);
+  const commonEnd = scenarioWindow(events, COMMON_END_MARK).end;
+  let commonMax = 0;
+  let commonRaf = 0;
   let maxFireAnimationFrameMs = 0;
   let maxRunTaskMs = 0;
   let maxAtMs = 0;
@@ -247,6 +271,10 @@ function analyzeTrace(rawJson: string, own: OwnCodeMs): RunResult {
     if (e.ph !== 'X' || typeof e.dur !== 'number' || typeof e.ts !== 'number') continue;
     if (!mainThreads.has(`${e.pid}:${e.tid}`) || e.ts < start || e.ts > end) continue;
     const ms = e.dur / 1000;
+    if (e.ts <= commonEnd && (e.name === 'FireAnimationFrame' || e.name === 'RunTask')) {
+      if (ms > commonMax) commonMax = ms;
+      if (e.name === 'FireAnimationFrame') commonRaf += 1;
+    }
     if (e.name === 'FireAnimationFrame') {
       if (ms > maxFireAnimationFrameMs) maxFireAnimationFrameMs = ms;
       if (rafTs !== null) deltas.push((e.ts - rafTs) / 1000);
@@ -271,6 +299,8 @@ function analyzeTrace(rawJson: string, own: OwnCodeMs): RunResult {
     rafP95Ms: Number(percentile(deltas, 95).toFixed(2)),
     rafMaxMs: Number((deltas[deltas.length - 1] ?? 0).toFixed(2)),
     traceJson: rawJson,
+    commonMaxBlockingMs: Number(commonMax.toFixed(2)),
+    commonRafCount: commonRaf,
   };
 }
 
@@ -301,6 +331,9 @@ async function runScenario(
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate });
 
+  // Pin Date.now to the server's NOW so AF1234 is airborne (plane marker + sheet in the scenario).
+  // `page.clock` would also freeze performance.now(), which breaks the trace marks, so only Date.now is patched.
+  await page.addInitScript(`Date.now = () => ${NOW_MS};`);
   await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
   await page.waitForSelector(`[data-globe-status="ready"][data-globe-arcs="${expectedArcs}"]`, { timeout: 20_000 });
   // Arcs are applied in time slices after `ready`: wait for the full set, then for tiles and style.
@@ -353,11 +386,28 @@ async function runScenario(
       `(() => { const h = document.querySelector('.globe-canvas').__flapsGlobe; const f = h.getArcsData().features; for (let i = 0; i < 5; i++) h.selectFlight(f[i * 7].id); h.selectFlight(null); return true; })()`,
     );
   }
+  await page.evaluate(`performance.mark('${COMMON_END_MARK}')`);
+  // J3c: open the flight sheet (preview, then open detent), then pan the map again with the sheet up.
+  if (expectedArcs > 0 && WITH_SHEET) {
+    await page.locator('.globe-plane').click();
+    await page.waitForSelector('.bottom-sheet[data-snap="peek"]');
+    await page.getByRole('button', { name: 'Déployer la feuille' }).click();
+    await page.waitForSelector('.bottom-sheet[data-snap="open"]');
+    await page.waitForTimeout(500);
+    await page.mouse.move(195, 150);
+    await page.mouse.down();
+    const panStart = Date.now();
+    while (Date.now() - panStart < 1000) {
+      const t = (Date.now() - panStart) / 1000;
+      await page.mouse.move(195 + Math.sin(t * Math.PI) * 70, 150 + t * 20);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.up();
+  }
   await page.evaluate(`performance.mark('${END_MARK}')`);
   const own = await page.evaluate<OwnCodeMs>(
     `(() => { const max = (n) => Math.max(0, ...performance.getEntriesByName(n).map((e) => e.duration)); return { applyMs: +max('flaps:arcs-apply').toFixed(2), selectMs: +max('flaps:arcs-select').toFixed(2) }; })()`,
   );
-  // J3c extension point: open bottom sheet here (between the drag and END_MARK).
 
   await browser.stopTracing();
   await ctx.close();
@@ -365,10 +415,17 @@ async function runScenario(
 }
 
 function line(label: string, r: RunResult, cpuRate: number): string {
-  return `PERF ${label} @${cpuRate}x: maxBlocking=${r.maxBlockingMs}ms (FireAF=${r.maxFireAnimationFrameMs}ms, RunTask=${r.maxRunTaskMs}ms at +${r.maxAtMs}ms, own: apply=${r.applyMs}ms select=${r.selectMs}ms, rAF n=${r.rafCount} p50=${r.rafP50Ms}ms p95=${r.rafP95Ms}ms max=${r.rafMaxMs}ms)`;
+  return `PERF ${label} @${cpuRate}x: maxBlocking=${r.maxBlockingMs}ms (FireAF=${r.maxFireAnimationFrameMs}ms, RunTask=${r.maxRunTaskMs}ms at +${r.maxAtMs}ms, common=${r.commonMaxBlockingMs}ms/${r.commonRafCount} frames, own: apply=${r.applyMs}ms select=${r.selectMs}ms, rAF n=${r.rafCount} p50=${r.rafP50Ms}ms p95=${r.rafP95Ms}ms max=${r.rafMaxMs}ms)`;
 }
 
 /** Runs the scenario RUNS times and keeps the run with the smallest max main-thread task (least noisy). */
+let lastRuns: RunResult[] = [];
+const median = (xs: readonly number[]): number => {
+  const v = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? (v[mid] ?? 0) : ((v[mid - 1] ?? 0) + (v[mid] ?? 0)) / 2;
+};
+
 async function bestOf(
   browser: import('playwright').Browser,
   srv: Awaited<ReturnType<typeof startPerfServer>>,
@@ -383,6 +440,7 @@ async function bestOf(
     runs.push(res);
     process.stdout.write(`${line(`${label} run ${i + 1}/${RUNS}`, res, cpuRate)}\n`);
   }
+  lastRuns = runs;
   const fastest = runs.reduce((a, b) => (b.maxBlockingMs < a.maxBlockingMs ? b : a));
   // Own-code timings are wall-clock on a shared runner: keep each metric's noise floor over the runs.
   const best: RunResult = {
@@ -406,18 +464,24 @@ async function main(): Promise<void> {
   });
 
   try {
-    // Two gates.
-    // 1. Our own synchronous main-thread work with 200 arcs (build GeoJSON, setData, camera, feature-state:
-    //    user-timing `flaps:arcs-*`) must stay <= 33 ms at CPU x4. It is independent of the GPU, so it is
-    //    always enforced.
-    // 2. Longest renderer main-thread task (RunTask / FireAnimationFrame) <= 33 ms. Software WebGL
-    //    (SwiftShader) makes MapLibre's own render() exceed that even with 0 arcs, so a 0-arc control
-    //    (same page, no arcs) decides: enforced when the control fits at x4 (or x2), or with `--gpu`;
-    //    otherwise reported only, and the absolute figure must come from a `--gpu` run.
-    let cpuRate = useGpu ? 1 : CPU_RATES[0];
+    // Gates.
+    // 1. Own code (build GeoJSON, setData, camera, feature-state: user-timing `flaps:arcs-*`) <= 33 ms with
+    //    200 arcs. Independent of the GPU, always enforced, absolute.
+    // 2. Longest renderer main-thread task (RunTask / FireAnimationFrame) with 200 arcs:
+    //    - `--gpu`: blocking, absolute <= 33 ms (the real budget), shared phase and whole window.
+    //    - software WebGL (SwiftShader, CI, `--baseline`): blocking, MEDIAN of 3 runs <= 33 ms on the shared
+    //      phase and on the whole window with the sheet open. `main` is measured first in the same job
+    //      (`--no-sheet --cpu-rate 2 --emit`) and the +15 % comparison to its median is printed, NOT blocking
+    //      (see the header comment: `main` alone spreads 46 %).
+    //    - software WebGL without a baseline (local): a 0-arc control decides whether the trace gate is
+    //      enforced; otherwise it is reported only.
+    const baselinePath = useGpu ? undefined : argValue('--baseline');
+    const emitPath = argValue('--emit');
+    const fixedRate = Number(argValue('--cpu-rate')) || undefined;
+    let cpuRate = useGpu ? 1 : (fixedRate ?? CPU_RATES[0]);
     let enforceTrace = useGpu;
     let control: RunResult | null = null;
-    if (!useGpu) {
+    if (!useGpu && !baselinePath && !emitPath) {
       const zeroSrv = await startPerfServer(0);
       try {
         for (const candidate of CPU_RATES) {
@@ -432,19 +496,61 @@ async function main(): Promise<void> {
       } finally {
         await zeroSrv.close();
       }
+    } else if (!useGpu) {
+      cpuRate = fixedRate ?? 2;
     }
 
     const srv200 = await startPerfServer(200);
     try {
       const best = await bestOf(browser, srv200, cpuRate, 200, tmpDir, `200 arcs, ${useGpu ? 'GPU' : 'SwiftShader'}`);
       writeFileSync(TRACE_OUT, best.traceJson, 'utf8');
+      if (emitPath) {
+        writeFileSync(
+          emitPath,
+          JSON.stringify({
+            runsMaxBlockingMs: lastRuns.map((r) => r.maxBlockingMs),
+            medianMaxBlockingMs: median(lastRuns.map((r) => r.maxBlockingMs)),
+            cpuRate,
+          }),
+          'utf8',
+        );
+        process.stdout.write(
+          `PERF baseline emitted: median maxBlocking=${median(lastRuns.map((r) => r.maxBlockingMs))}ms @${cpuRate}x -> ${emitPath}\n`,
+        );
+        return;
+      }
       process.stdout.write(
         `PERF gate own-code: apply=${best.applyMs}ms select=${best.selectMs}ms <= ${MAX_BLOCKING_MS}ms @${cpuRate}x\n`,
       );
       assert.ok(best.applyMs <= MAX_BLOCKING_MS, `arcs apply took ${best.applyMs}ms (> ${MAX_BLOCKING_MS}ms)`);
       assert.ok(best.selectMs <= MAX_BLOCKING_MS, `arc selection took ${best.selectMs}ms (> ${MAX_BLOCKING_MS}ms)`);
-      if (enforceTrace) {
-        process.stdout.write(`PERF gate trace: enforced, ${best.maxBlockingMs}ms <= ${MAX_BLOCKING_MS}ms\n`);
+      if (baselinePath) {
+        const base = JSON.parse(readFileSync(baselinePath, 'utf8')) as {
+          runsMaxBlockingMs: number[];
+          medianMaxBlockingMs: number;
+          cpuRate: number;
+        };
+        assert.equal(base.cpuRate, cpuRate, `baseline measured @${base.cpuRate}x, this run @${cpuRate}x`);
+        const limit = +(base.medianMaxBlockingMs * TRACE_REGRESSION_RATIO).toFixed(2);
+        const common = +median(lastRuns.map((r) => r.commonMaxBlockingMs)).toFixed(2);
+        const whole = +median(lastRuns.map((r) => r.maxBlockingMs)).toFixed(2);
+        const verdict = common <= limit && whole <= limit ? 'within' : 'ABOVE';
+        process.stdout.write(
+          `PERF info vs main (NOT blocking, software WebGL is not a GPU measure, @${cpuRate}x): main median ${base.medianMaxBlockingMs}ms (runs ${base.runsMaxBlockingMs.join('/')}), +15 % = ${limit}ms; branch shared phase median ${common}ms (runs ${lastRuns.map((r) => r.commonMaxBlockingMs).join('/')}), with sheet ${whole}ms (runs ${lastRuns.map((r) => r.maxBlockingMs).join('/')}): ${verdict} +15 %.\n`,
+        );
+        process.stdout.write(
+          `PERF gate trace (blocking, software WebGL, medians of ${RUNS}): shared phase ${common}ms, with sheet ${whole}ms <= ${MAX_BLOCKING_MS}ms. GPU budget: \`npm run perf:globe -- --gpu\` (blocking, ${MAX_BLOCKING_MS}ms).\n`,
+        );
+        assert.ok(common <= MAX_BLOCKING_MS, `Shared phase median ${common}ms > ${MAX_BLOCKING_MS}ms`);
+        assert.ok(whole <= MAX_BLOCKING_MS, `Scenario with sheet median ${whole}ms > ${MAX_BLOCKING_MS}ms`);
+      } else if (enforceTrace) {
+        process.stdout.write(
+          `PERF gate trace: enforced, ${best.maxBlockingMs}ms (shared phase ${best.commonMaxBlockingMs}ms) <= ${MAX_BLOCKING_MS}ms\n`,
+        );
+        assert.ok(
+          best.commonMaxBlockingMs <= MAX_BLOCKING_MS,
+          `Shared phase task exceeded ${MAX_BLOCKING_MS}ms: ${best.commonMaxBlockingMs}ms`,
+        );
         assert.ok(
           best.maxBlockingMs <= MAX_BLOCKING_MS,
           `Renderer main-thread task exceeded ${MAX_BLOCKING_MS}ms with 200 arcs: ${best.maxBlockingMs}ms`,

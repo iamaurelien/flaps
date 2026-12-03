@@ -143,7 +143,22 @@ jobs:
         timeout-minutes: 4
       - run: npm run test:e2e:globe
         timeout-minutes: 10
-      - run: npm run perf:globe
+      - run: npm run test:e2e:sheet
+        timeout-minutes: 5
+      # Measure `main` first with the same protocol
+      # (200 arcs, CPU x2, 3 runs, no plane/sheet). Blocking: median of 3 <= 33 ms (shared phase and with the
+      # sheet open). The +15 % comparison to main's median is printed only (software WebGL is not a GPU).
+      - name: Perf baseline (main, same protocol)
+        timeout-minutes: 8
+        run: |
+          git fetch --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          cp test/perf/globe.perf.ts "$RUNNER_TEMP/base/test/perf/globe.perf.ts"
+          cd "$RUNNER_TEMP/base"
+          npm ci
+          npm run build
+          node test/perf/globe.perf.ts --no-sheet --cpu-rate 2 --emit "$RUNNER_TEMP/baseline.json"
+      - run: npm run perf:globe -- --cpu-rate 2 --baseline "$RUNNER_TEMP/baseline.json"
         timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         if: always()

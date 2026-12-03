@@ -105,7 +105,7 @@ p {
   max-width: 480px;
   min-height: 100dvh;
   margin: 0 auto;
-  padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-4) calc(84px + env(safe-area-inset-bottom));
+  padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-4) var(--tabbar-space);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);

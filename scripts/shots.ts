@@ -166,7 +166,44 @@ const SHOTS: readonly ShotCase[] = [
       await page.waitForTimeout(500);
     },
   },
+  {
+    name: 'globe-active',
+    outDir: J3_OUT_DIR,
+    viewport: { width: 390, height: 844 },
+    fullPage: false,
+    run: async (page, baseUrl) => {
+      await openActiveFlightSheet(page, baseUrl);
+    },
+  },
+  {
+    name: 'globe-sheet',
+    outDir: J3_OUT_DIR,
+    viewport: { width: 390, height: 844 },
+    fullPage: false,
+    run: async (page, baseUrl) => {
+      await openActiveFlightSheet(page, baseUrl);
+      await page.getByRole('button', { name: 'Déployer la feuille' }).click();
+      await page.waitForSelector('.globe-stage[data-sheet="open"]');
+      await page.waitForTimeout(300);
+    },
+  },
 ];
+
+/** Globe with the AF1234 plane (clock pinned to NOW) and its sheet in the preview detent. */
+async function openActiveFlightSheet(page: import('playwright').Page, baseUrl: string): Promise<void> {
+  await page.clock.setFixedTime(NOW_MS);
+  await page.goto(`${baseUrl}/#/globe`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
+  await waitForExpr(
+    page,
+    `document.querySelector('.globe-canvas')?.__flapsGlobe?.getArcsData().features.length === 11 && document.querySelectorAll('.globe-plane').length === 1`,
+  );
+  await page.evaluate(`document.querySelector('.globe-canvas').__flapsGlobe.flyToFlight('AF1234')`);
+  await page.waitForTimeout(500);
+  await page.locator('.globe-plane').click();
+  await page.waitForSelector('.globe-stage[data-sheet="peek"]');
+  await page.waitForTimeout(300);
+}
 
 async function checkOverflow(page: import('playwright').Page, width: number, label: string): Promise<void> {
   const { scrollWidth, innerWidth } = await page.evaluate<{ scrollWidth: number; innerWidth: number }>(
