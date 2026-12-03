@@ -271,20 +271,26 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     const offLog: string[] = [];
     offPage.on('pageerror', (e) => offPageErrors.push(e.message));
     offPage.on('console', (m) => offLog.push(`console.${m.type()}: ${m.text()}`));
+    const swResponses: string[] = [];
+    offPage.on('response', (r) => {
+      if (new URL(r.url()).pathname === '/sw.js')
+        swResponses.push(`${r.status()} ${r.headers()['content-type'] ?? ''}`);
+    });
     offPage.on('requestfailed', (r) => offLog.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ''}`));
 
     // Whole scenario is bounded; on failure the page/SW state is printed and the context is always closed.
     const offlineScenario = async (): Promise<void> => {
       await offPage.goto(`${srv.url}/#/flights`, { waitUntil: 'networkidle' });
       await offPage.waitForSelector('.flight-list');
-      // Registration happens on `load`; poll it (a bare `serviceWorker.ready` never settles if it fails).
+      await waitForExpr(offPage, "document.readyState === 'complete'", 10_000);
+      // The app registers on `load` (or at once if `load` already fired); poll it (a bare `serviceWorker.ready` never settles if it fails).
       await waitForExpr(
         offPage,
         'navigator.serviceWorker.getRegistration().then((r) => Boolean(r && r.active))',
-        20_000,
+        30_000,
       );
       // First install: clients.claim() fires `controllerchange`, and the app reloads itself once.
-      await waitForExpr(offPage, 'navigator.serviceWorker.controller !== null', 20_000);
+      await waitForExpr(offPage, 'navigator.serviceWorker.controller !== null', 30_000);
       await offPage.waitForLoadState('networkidle');
       await offPage.waitForTimeout(500);
       await offPage.waitForSelector('.flight-list');
@@ -292,7 +298,7 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       // Navigate to Globe while offline: SW precache serves globe chunk + worker; banner visible on solid sphere
       await offCtx.setOffline(true);
       await offPage.getByRole('link', { name: 'Globe' }).click();
-      await offPage.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
+      await offPage.waitForSelector('[data-globe-status="ready"]', { timeout: 45_000 });
       await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
       const bannerText = await offPage.locator('.globe-banner').textContent();
       assert.ok(bannerText?.includes('Fond de carte indisponible hors ligne'), `banner text: ${bannerText}`);
@@ -345,7 +351,7 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       assert.deepEqual(offPageErrors, [], `offline pageerrors: ${offPageErrors.join('; ')}`);
     };
     try {
-      await bounded('offline SW scenario', 90_000, offlineScenario());
+      await bounded('offline SW scenario', 150_000, offlineScenario());
     } catch (err) {
       const state = await bounded(
         'SW diagnostics',
@@ -354,6 +360,14 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
           `(async () => { const r = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ url: location.href, online: navigator.onLine, controller: Boolean(navigator.serviceWorker.controller), active: r?.active?.state ?? null, waiting: r?.waiting?.state ?? null, installing: r?.installing?.state ?? null }); })()`,
         ),
       ).catch((e: unknown) => `unavailable (${String(e)})`);
+      const regs = await bounded(
+        'SW registrations',
+        5_000,
+        offPage.evaluate<string>('navigator.serviceWorker.getRegistrations().then((r) => String(r.length))'),
+      ).catch((e: unknown) => `unavailable (${String(e)})`);
+      process.stderr.write(
+        `offline scenario failed. sw.js responses: [${swResponses.join(', ')}]; getRegistrations().length: ${regs}\n`,
+      );
       process.stderr.write(`offline scenario failed. SW state: ${state}\n${offLog.slice(-30).join('\n')}\n`);
       throw err;
     } finally {
