@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { fr } from '../../shared/i18n/fr.ts';
 import { clampOffset, resolveSnap, type SheetGeometry, type SheetSnap, snapOffset } from '../../shared/sheetSnap.ts';
 import { CloseIcon } from './Icons.tsx';
@@ -104,14 +104,16 @@ export function BottomSheet({
     const fallback = dock?.closest<HTMLElement>('[data-focus-fallback]');
     fallback?.focus({ preventScroll: true });
   }, []);
-  useEffect(() => {
+  // Layout effects: run at commit, before the browser can deliver the next key event. A passive effect runs
+  // after paint, so an Escape pressed right after opening (slow device, CI) was lost.
+  useLayoutEffect(() => {
     triggerRef.current = document.activeElement;
     return () => {
       window.clearTimeout(closeTimerRef.current);
       restoreFocus();
     };
   }, [restoreFocus]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     void focusKey;
     titleRef.current?.focus({ preventScroll: true });
   }, [focusKey]);
@@ -127,7 +129,7 @@ export function BottomSheet({
     else closeTimerRef.current = window.setTimeout(onClose, ms);
   }, [onClose, restoreFocus]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();

@@ -209,6 +209,12 @@ async function keyboardSuite(browser: import('playwright').Browser, srv: Server)
   await page.waitForSelector('[role="dialog"]', { state: 'detached' });
   assert.equal(await page.evaluate<boolean>(`document.activeElement?.textContent === 'Trajets'`), true);
 
+  // Regression (CI): Escape pressed right after opening, before any paint, still closes the sheet.
+  await page.getByRole('button', { name: 'Trajets' }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 5_000 });
+  assert.equal(await page.evaluate<boolean>(`document.activeElement?.textContent === 'Trajets'`), true);
+
   // Map stays usable while a sheet is open (aria-modal=false): the canvas still receives pointer events.
   await page.getByRole('button', { name: 'Trajets' }).click();
   await page.waitForSelector('[role="dialog"]');
