@@ -56,10 +56,10 @@
   --status-cancelled: #f26b63;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24);
   --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35);
-  --globe-land: #19202a;
-  --globe-ocean: #0e1319;
-  --globe-ice: #232c38;
-  --globe-boundary: #2c3644;
+  --globe-land: #4e5d6d;
+  --globe-ocean: #172b3a;
+  --globe-ice: #697a8c;
+  --globe-boundary: #7e90a3;
   --globe-arc-upcoming: var(--accent);
   --globe-arc-past: var(--text-muted);
   --globe-arc-active: var(--accent);
@@ -87,10 +87,10 @@
     --status-cancelled: #be2b25;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
     --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25);
-    --globe-land: #ffffff;
-    --globe-ocean: #dde2e0;
-    --globe-ice: #f4f6f5;
-    --globe-boundary: #c4c0b4;
+    --globe-land: #f7f5ef;
+    --globe-ocean: #95adb9;
+    --globe-ice: #ffffff;
+    --globe-boundary: #878378;
     --globe-arc-upcoming: var(--accent);
     --globe-arc-past: var(--text-muted);
     --globe-arc-active: var(--accent);
@@ -118,14 +118,14 @@
   --status-cancelled: #be2b25;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
   --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25);
-  --globe-land: #ffffff;
-  --globe-ocean: #dde2e0;
-  --globe-ice: #f4f6f5;
-  --globe-boundary: #c4c0b4;
-  --globe-arc-upcoming: var(--accent);
-  --globe-arc-past: var(--text-muted);
-  --globe-arc-active: var(--accent);
-  --globe-arc-selected: var(--text-primary);
+  --globe-land: #f7f5ef;
+  --globe-ocean: #95adb9;
+  --globe-ice: #ffffff;
+  --globe-boundary: #878378;
+    --globe-arc-upcoming: var(--accent);
+    --globe-arc-past: var(--text-muted);
+    --globe-arc-active: var(--accent);
+    --globe-arc-selected: var(--text-primary);
 }
 
 :root[data-theme="dark"] {

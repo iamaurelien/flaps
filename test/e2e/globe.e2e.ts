@@ -81,6 +81,10 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     await page.waitForTimeout(400);
 
     assert.equal(await page.getAttribute('.globe-stage', 'data-webgl'), '1');
+    const globeBox = await page.locator('.globe-canvas').boundingBox();
+    const canvasBox = await page.locator('canvas.maplibregl-canvas').boundingBox();
+    assert.ok(globeBox && globeBox.height >= 400, `globe container collapsed: ${JSON.stringify(globeBox)}`);
+    assert.ok(canvasBox && canvasBox.height >= 400, `globe canvas collapsed: ${JSON.stringify(canvasBox)}`);
     assert.ok(
       urls.some((u) => /\/assets\/map-[^/]+\.js$/.test(u)),
       'globe chunk loaded',
