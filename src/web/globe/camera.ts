@@ -12,6 +12,18 @@ function viewportOf(map: MapLibreMap): CameraViewport {
   return { width: el.clientWidth || 390, height: el.clientHeight || 844 };
 }
 
+function uniquePoints(points: readonly LonLat[]): LonLat[] {
+  const seen = new Set<string>();
+  const out: LonLat[] = [];
+  for (const pt of points) {
+    const key = `${pt[0]},${pt[1]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(pt);
+  }
+  return out;
+}
+
 function allPointsInside(map: MapLibreMap, points: readonly LonLat[], vp: CameraViewport, pad: CameraPadding): boolean {
   const maxX = vp.width - pad.right;
   const maxY = vp.height - pad.bottom;
@@ -22,24 +34,39 @@ function allPointsInside(map: MapLibreMap, points: readonly LonLat[], vp: Camera
   return true;
 }
 
-/** Applies the overview camera with `jumpTo` and refines zoom up to 4 times if any endpoint exits the padded frame. */
-export function fitFlightsOnGlobe(
+export interface FitPlan {
+  center: LonLat;
+  zoom: number;
+  points: LonLat[];
+  viewport: CameraViewport;
+  padding: CameraPadding;
+}
+
+/** Pure part of the overview camera (reads the container size once): spherical centroid, zoom, distinct endpoints. */
+export function planFitFlights(
   map: MapLibreMap,
   list: FlightList,
   padding: CameraPadding = DEFAULT_GLOBE_PADDING,
-): void {
-  const vp = viewportOf(map);
-  const { target, points } = cameraForFlightList(list, vp, padding);
-  let zoom = target.zoom;
-  map.jumpTo({ center: [target.center[0], target.center[1]], zoom, padding });
+): FitPlan {
+  const viewport = viewportOf(map);
+  const { target, points } = cameraForFlightList(list, viewport, padding);
+  // Many flights share a handful of airports: project each distinct point once.
+  return { center: target.center, zoom: target.zoom, points: uniquePoints(points), viewport, padding };
+}
+
+/** Applies a plan with `jumpTo`, refining zoom up to 4 times if any endpoint exits the padded frame. */
+export function applyFitPlan(map: MapLibreMap, plan: FitPlan): void {
+  const { center, points, viewport, padding } = plan;
+  let zoom = plan.zoom;
+  map.jumpTo({ center: [center[0], center[1]], zoom, padding });
   if (points.length === 0) return;
 
   for (let i = 0; i < 4; i++) {
-    if (allPointsInside(map, points, vp, padding)) break;
+    if (allPointsInside(map, points, viewport, padding)) break;
     const nextZoom = Math.max(GLOBE_MIN_ZOOM, zoom - 0.25);
     if (nextZoom === zoom) break;
     zoom = nextZoom;
-    map.jumpTo({ center: [target.center[0], target.center[1]], zoom, padding });
+    map.jumpTo({ center: [center[0], center[1]], zoom, padding });
   }
 }
 

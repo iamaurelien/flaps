@@ -63,8 +63,7 @@ function antimeridianLat(p0: Vec3, p1: Vec3): number {
 export function greatCircle(a: LonLat, b: LonLat): ArcGeometry {
   const u = toUnitVec(a);
   const v = toUnitVec(b);
-  const c = cross(u, v);
-  const sinD = norm(c);
+  const sinD = norm(cross(u, v));
   const cosD = Math.max(-1, Math.min(1, dot(u, v)));
   const d = Math.atan2(sinD, cosD);
 
@@ -81,49 +80,58 @@ export function greatCircle(a: LonLat, b: LonLat): ArcGeometry {
   const distKm = d * EARTH_RADIUS_KM;
   const steps = Math.max(8, Math.min(128, Math.ceil(distKm / 100)));
 
-  const vecs: Vec3[] = [];
+  // Orthonormal basis (u, w) of the great-circle plane: p(angle) = cos(angle) u + sin(angle) w.
+  let w: Vec3;
   if (sinD < 1e-9 && cosD < 0) {
     // Quasi-antipodes: route through the north pole.
-    const pole: Vec3 = [0, 0, 1];
-    const pu = dot(pole, u);
-    const ortho: Vec3 = [pole[0] - pu * u[0], pole[1] - pu * u[1], pole[2] - pu * u[2]];
-    const w = norm(ortho) > 1e-9 ? normalize(ortho) : ([1, 0, 0] as Vec3);
-    for (let i = 0; i <= steps; i++) {
-      const ang = (i / steps) * d;
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
-      vecs.push(normalize([ca * u[0] + sa * w[0], ca * u[1] + sa * w[1], ca * u[2] + sa * w[2]]));
-    }
+    const pu = u[2];
+    const ortho: Vec3 = [-pu * u[0], -pu * u[1], 1 - pu * u[2]];
+    w = norm(ortho) > 1e-9 ? normalize(ortho) : ([1, 0, 0] as Vec3);
   } else {
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const s0 = Math.sin((1 - t) * d) / sinD;
-      const s1 = Math.sin(t * d) / sinD;
-      vecs.push([s0 * u[0] + s1 * v[0], s0 * u[1] + s1 * v[1], s0 * u[2] + s1 * v[2]]);
-    }
+    w = normalize([v[0] - cosD * u[0], v[1] - cosD * u[1], v[2] - cosD * u[2]]);
   }
 
-  const pts = vecs.map(fromUnitVec);
-  pts[0] = [a[0], a[1]];
-  pts[pts.length - 1] = [b[0], b[1]];
-
-  const segments: LonLat[][] = [[pts[0]]];
-  for (let i = 1; i < pts.length; i++) {
-    const prev = pts[i - 1]!;
-    const curr = pts[i]!;
-    const dLon = curr[0] - prev[0];
+  // One pass, one sin/cos pair: the angle is advanced by a rotation recurrence (drift ~1e-14 over 128 steps).
+  const stepAngle = d / steps;
+  const cs = Math.cos(stepAngle);
+  const sn = Math.sin(stepAngle);
+  let c = 1;
+  let s = 0;
+  let prevX = u[0];
+  let prevY = u[1];
+  let prevZ = u[2];
+  let prevLon = a[0];
+  const segments: LonLat[][] = [[[a[0], a[1]]]];
+  for (let i = 1; i <= steps; i++) {
+    const nc = c * cs - s * sn;
+    s = s * cs + c * sn;
+    c = nc;
+    const x = c * u[0] + s * w[0];
+    const y = c * u[1] + s * w[1];
+    const z = c * u[2] + s * w[2];
+    const last = i === steps;
+    const lon = last ? b[0] : Math.atan2(y, x) * DEG;
+    const lat = last ? b[1] : Math.asin(Math.max(-1, Math.min(1, z))) * DEG;
+    const dLon = lon - prevLon;
     if (Math.abs(dLon) > 180) {
-      const cutLat = antimeridianLat(vecs[i - 1]!, vecs[i]!);
+      const cutLat = antimeridianLat([prevX, prevY, prevZ], [x, y, z]);
       const exitLon = dLon < -180 ? 180 : -180;
-      const enterLon = -exitLon;
-      segments[segments.length - 1]!.push([exitLon, cutLat]);
-      segments.push([[enterLon, cutLat], curr]);
+      (segments[segments.length - 1] as LonLat[]).push([exitLon, cutLat]);
+      segments.push([
+        [-exitLon, cutLat],
+        [lon, lat],
+      ]);
     } else {
-      segments[segments.length - 1]!.push(curr);
+      (segments[segments.length - 1] as LonLat[]).push([lon, lat]);
     }
+    prevX = x;
+    prevY = y;
+    prevZ = z;
+    prevLon = lon;
   }
 
-  return segments.length === 1
-    ? { type: 'LineString', coordinates: segments[0]! }
+  const [only] = segments;
+  return only && segments.length === 1
+    ? { type: 'LineString', coordinates: only }
     : { type: 'MultiLineString', coordinates: segments };
 }

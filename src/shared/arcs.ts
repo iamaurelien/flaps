@@ -43,7 +43,25 @@ export interface AirportFeatureCollection {
   features: AirportFeature[];
 }
 
-function toArcFeature(flight: Flight, kind: ArcKind): ArcFeature {
+export interface ArcSource {
+  flight: Flight;
+  kind: ArcKind;
+}
+
+/** Non-cancelled flights that get an arc, past first, with their kind. */
+export function listArcSources(list: FlightList): ArcSource[] {
+  const out: ArcSource[] = [];
+  for (const flight of list.past) {
+    if (flight.status !== 'cancelled') out.push({ flight, kind: 'past' });
+  }
+  for (const flight of list.upcoming) {
+    if (flight.status !== 'cancelled') out.push({ flight, kind: flight.status === 'active' ? 'active' : 'upcoming' });
+  }
+  return out;
+}
+
+/** One GeoJSON arc (origin to `divertedTo` when diverted). */
+export function toArcFeature({ flight, kind }: ArcSource): ArcFeature {
   const end = flight.divertedTo ?? flight.destination;
   return {
     type: 'Feature',
@@ -61,16 +79,7 @@ function toArcFeature(flight: Flight, kind: ArcKind): ArcFeature {
 
 /** Builds a single GeoJSON FeatureCollection for all non-cancelled flights. */
 export function buildArcsFeatureCollection(list: FlightList): ArcFeatureCollection {
-  const features: ArcFeature[] = [];
-  for (const flight of list.past) {
-    if (flight.status === 'cancelled') continue;
-    features.push(toArcFeature(flight, 'past'));
-  }
-  for (const flight of list.upcoming) {
-    if (flight.status === 'cancelled') continue;
-    features.push(toArcFeature(flight, flight.status === 'active' ? 'active' : 'upcoming'));
-  }
-  return { type: 'FeatureCollection', features };
+  return { type: 'FeatureCollection', features: listArcSources(list).map(toArcFeature) };
 }
 
 /** Deduplicated airport Point FeatureCollection for all non-cancelled flights. */

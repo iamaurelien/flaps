@@ -1,13 +1,14 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { buildAirportsFeatureCollection, buildArcsFeatureCollection } from '../../shared/arcs.ts';
+import type { ArcFeature } from '../../shared/arcs.ts';
+import { buildAirportsFeatureCollection, listArcSources, toArcFeature } from '../../shared/arcs.ts';
 import type { Flight, FlightList } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
 import { createAirportLabels, ensureAirportsLayer, setAirportsData } from './airports.ts';
 import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSelectedArc } from './arcs.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
-import { DEFAULT_GLOBE_PADDING, fitFlightsOnGlobe, flyToFlightOnGlobe } from './camera.ts';
+import { applyFitPlan, flyToFlightOnGlobe, planFitFlights } from './camera.ts';
 import { applyGlobePalette, buildBasemapLayers, buildGlobeStyle, readGlobePalette } from './style.ts';
 
 let workerReady = false;
@@ -27,6 +28,18 @@ export interface GlobeController {
   destroy: () => void;
 }
 
+/** User-timing entry for the synchronous main-thread cost of our own globe code (read by the perf harness). */
+const SLICE_MS = 8;
+
+function yieldToMain(): Promise<void> {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  return sched?.yield ? sched.yield() : new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function measure(name: string, start: number): void {
+  performance.measure(name, { start, end: performance.now() });
+}
+
 export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): GlobeController {
   if (!workerReady) {
     setWorkerUrl(workerUrl);
@@ -41,7 +54,8 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingFlights: FlightList | null = null;
   let flightById = new Map<string, Flight>();
-  let lastArcsData: ReturnType<typeof buildArcsFeatureCollection> = { type: 'FeatureCollection', features: [] };
+  let lastArcsData: { type: 'FeatureCollection'; features: ArcFeature[] } = { type: 'FeatureCollection', features: [] };
+  let applyGen = 0;
   let selectedId: string | null = null;
 
   const map = new MapLibreMap({
@@ -67,27 +81,49 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
 
   const selectFlight = (nextId: string | null): void => {
     if (destroyed) return;
+    const t0 = performance.now();
     const validId = nextId && flightById.has(nextId) ? nextId : null;
     setSelectedArc(map, selectedId, validId);
     selectedId = validId;
     const flight = validId ? (flightById.get(validId) ?? null) : null;
     labels.setSelectedFlight(flight);
     callbacks.onSelectFlight?.(flight);
+    measure('flaps:arcs-select', t0);
   };
 
-  const applyFlights = (list: FlightList): void => {
-    flightById = new Map();
-    for (const f of [...list.past, ...list.upcoming]) {
-      if (f.status !== 'cancelled') flightById.set(f.id, f);
-    }
+  // Applying many flights is split into slices of at most SLICE_MS of synchronous work, yielding to the
+  // main thread in between, so 200 arcs never produce a long task (each slice is a `flaps:arcs-apply` entry).
+  const applyFlights = async (list: FlightList): Promise<void> => {
+    const gen = ++applyGen;
+    let sliceStart = performance.now();
+    const endSlice = (): void => measure('flaps:arcs-apply', sliceStart);
+    const next = async (): Promise<boolean> => {
+      endSlice();
+      await yieldToMain();
+      sliceStart = performance.now();
+      return !destroyed && gen === applyGen;
+    };
+
+    const sources = listArcSources(list);
+    flightById = new Map(sources.map(({ flight }) => [flight.id, flight]));
     const palette = readGlobePalette();
     ensureArcsLayers(map, palette);
     ensureAirportsLayer(map, palette);
-    lastArcsData = buildArcsFeatureCollection(list);
+    if (selectedId && !flightById.has(selectedId)) selectFlight(null);
+
+    const features: ArcFeature[] = [];
+    for (const source of sources) {
+      features.push(toArcFeature(source));
+      if (performance.now() - sliceStart > SLICE_MS && !(await next())) return;
+    }
+    lastArcsData = { type: 'FeatureCollection', features };
     setArcsData(map, lastArcsData);
     setAirportsData(map, buildAirportsFeatureCollection(list));
-    if (selectedId && !flightById.has(selectedId)) selectFlight(null);
-    fitFlightsOnGlobe(map, list, DEFAULT_GLOBE_PADDING);
+    if (!(await next())) return;
+    const plan = planFitFlights(map, list);
+    if (!(await next())) return;
+    applyFitPlan(map, plan);
+    endSlice();
   };
 
   const flyToFlight = (flightIdOrNumber: string, durationMs = 1500): boolean => {
@@ -95,7 +131,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     const found =
       flightById.get(flightIdOrNumber) ?? [...flightById.values()].find((f) => f.flightNumber === flightIdOrNumber);
     if (!found) return false;
-    flyToFlightOnGlobe(map, found, durationMs, DEFAULT_GLOBE_PADDING);
+    flyToFlightOnGlobe(map, found, durationMs);
     return true;
   };
 
@@ -134,7 +170,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     ensureArcsLayers(map, palette);
     ensureAirportsLayer(map, palette);
     if (pendingFlights) {
-      applyFlights(pendingFlights);
+      void applyFlights(pendingFlights);
       pendingFlights = null;
     }
     callbacks.onReady?.();
@@ -154,7 +190,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   });
 
   const syncPalette = () => {
-    if (destroyed || !map.isStyleLoaded()) return;
+    if (destroyed || !loaded) return;
     const palette = readGlobePalette();
     applyGlobePalette(map, palette, basemapAttached ? palette.land : palette.ocean);
   };
@@ -200,7 +236,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   return {
     setFlights: (list) => {
       if (destroyed) return;
-      if (loaded) applyFlights(list);
+      if (loaded) void applyFlights(list);
       else pendingFlights = list;
     },
     selectFlight,

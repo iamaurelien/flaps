@@ -16,6 +16,7 @@ import { openDatabase } from '../src/server/db/sqlite.ts';
 import { FlightRepo } from '../src/server/flights/repo.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { FakeLookup } from '../src/server/lookup/fake.ts';
+import { waitForExpr } from '../test/e2e/poll.ts';
 
 const OUT_DIR = resolve('docs/screenshots/j2');
 const J3_OUT_DIR = resolve('docs/screenshots/j3');
@@ -157,6 +158,10 @@ const SHOTS: readonly ShotCase[] = [
     run: async (page, baseUrl) => {
       await page.goto(`${baseUrl}/#/globe`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
+      await waitForExpr(
+        page,
+        `document.querySelector('.globe-canvas')?.__flapsGlobe?.getArcsData().features.length === 11`,
+      );
       await page.waitForSelector('canvas.maplibregl-canvas');
       await page.waitForTimeout(500);
     },

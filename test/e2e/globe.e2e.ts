@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { startTestServer } from './flights.e2e.ts';
+import { waitForExpr } from './poll.ts';
 
 const TILEJSON =
   '{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/20260101/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":14,"attribution":"<a href=\\"https://evil.example\\">X</a>"}';
@@ -11,6 +12,56 @@ const CHROMIUM_ARGS = [
   '--ignore-gpu-blocklist',
   '--disable-dev-shm-usage',
 ];
+
+interface SphereProbe {
+  dark: string[];
+  light: string[];
+  arcCount: number;
+  omt: boolean;
+  layers: string[];
+}
+
+const SPHERE_PROBE = `(async () => {
+  const h = document.querySelector('.globe-canvas').__flapsGlobe;
+  const map = h.map;
+  const read = () => [
+    map.getPaintProperty('land-bg', 'background-color'),
+    getComputedStyle(document.documentElement).getPropertyValue('--globe-ocean').trim(),
+  ];
+  const root = document.documentElement;
+  const original = root.dataset.theme;
+  const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  root.dataset.theme = 'dark';
+  await settle();
+  const dark = read();
+  root.dataset.theme = 'light';
+  await settle();
+  const light = read();
+  if (original === undefined) delete root.dataset.theme; else root.dataset.theme = original;
+  await settle();
+  return {
+    dark, light,
+    arcCount: h.getArcsData().features.length,
+    omt: Boolean(map.getSource('omt')),
+    layers: map.getStyle().layers.map((l) => l.id).filter((id) => id.startsWith('arcs-')),
+  };
+})()`;
+
+function assertSphere(p: SphereProbe): void {
+  assert.deepEqual(p.dark, [p.dark[1], p.dark[1]], `dark sphere = ocean token: ${p.dark}`);
+  assert.deepEqual(p.light, [p.light[1], p.light[1]], `light sphere = ocean token: ${p.light}`);
+  assert.notEqual(p.dark[0], p.light[0], 'sphere colour follows the theme');
+}
+
+/** Arcs are applied in time slices after `ready`: wait for the status, the DOM count and the full feature set. */
+async function waitForArcs(page: import('playwright').Page, count: number): Promise<void> {
+  await page.waitForSelector(`[data-globe-status="ready"][data-globe-arcs="${count}"]`, { timeout: 15_000 });
+  await waitForExpr(
+    page,
+    `document.querySelector('.globe-canvas')?.__flapsGlobe?.getArcsData().features.length === ${count}`,
+  );
+  await page.waitForTimeout(300);
+}
 
 async function mockOpenFreeMap(
   ctx: import('playwright').BrowserContext,
@@ -76,7 +127,7 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     );
 
     await page.getByRole('link', { name: 'Globe' }).click();
-    await page.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
+    await waitForArcs(page, 11);
     await page.waitForSelector('canvas.maplibregl-canvas');
     await page.waitForTimeout(400);
 
@@ -207,7 +258,10 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     await offPage.goto(`${srv.url}/#/flights`, { waitUntil: 'networkidle' });
     await offPage.waitForSelector('.flight-list');
     await offPage.evaluate('navigator.serviceWorker.ready');
-    await offPage.reload({ waitUntil: 'networkidle' });
+    // First install: clients.claim() fires `controllerchange`, and the app reloads itself once.
+    await waitForExpr(offPage, 'navigator.serviceWorker.controller !== null');
+    await offPage.waitForLoadState('networkidle');
+    await offPage.waitForTimeout(500);
     await offPage.waitForSelector('.flight-list');
 
     // Navigate to Globe while offline: SW precache serves globe chunk + worker; banner visible on solid sphere
@@ -219,38 +273,30 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     assert.ok(bannerText?.includes('Fond de carte indisponible hors ligne'), `banner text: ${bannerText}`);
     assert.equal(await offPage.locator('canvas.maplibregl-canvas').count(), 1);
 
-    // Solid sphere (no `omt` source) keeps 11 arcs in the style and is painted with the ocean token
-    // in both themes, so it stays readable on the page background.
-    const sphere = await offPage.evaluate<{ dark: string[]; light: string[]; arcCount: number; omt: boolean }>(
-      `(async () => {
-        const map = document.querySelector('.globe-canvas').__flapsGlobe.map;
-        const read = () => [
-          map.getPaintProperty('land-bg', 'background-color'),
-          getComputedStyle(document.documentElement).getPropertyValue('--globe-ocean').trim(),
-        ];
-        const dark = read();
-        document.documentElement.dataset.theme = 'light';
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        const light = read();
-        delete document.documentElement.dataset.theme;
-        return { dark, light, arcCount: document.querySelector('.globe-canvas').__flapsGlobe.getArcsData().features.length, omt: Boolean(map.getSource('omt')) };
-      })()`,
-    );
+    // Offline from a cold navigation: no flights (the API is never cached) and no tile source.
+    // The solid sphere is painted with the ocean token in both themes so it stays readable.
+    const sphere = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
     assert.equal(sphere.omt, false, 'offline: no tile source');
-    assert.equal(sphere.arcCount, 11, 'offline: 11 arcs still rendered on the solid sphere');
-    assert.deepEqual(sphere.dark, [sphere.dark[1], sphere.dark[1]], `dark sphere = ocean token: ${sphere.dark}`);
-    assert.deepEqual(sphere.light, [sphere.light[1], sphere.light[1]], `light sphere = ocean token: ${sphere.light}`);
-    assert.notEqual(sphere.dark[0], sphere.light[0], 'sphere colour follows the theme');
+    assertSphere(sphere);
 
     // Go back online to load flights, then offline again: globe keeps 11 arcs rendered with offline banner
     await offCtx.setOffline(false);
     await offPage.getByRole('link', { name: 'Vols' }).click();
     await offPage.waitForSelector('.flight-list');
     await offPage.getByRole('link', { name: 'Globe' }).click();
-    await offPage.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
+    await waitForArcs(offPage, 11);
     await offCtx.setOffline(true);
     await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
     assert.equal(await offPage.getAttribute('.globe-stage', 'data-globe-arcs'), '11');
+    // Arcs stay rendered on the sphere once the basemap is gone (both themes).
+    const sphereWithArcs = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
+    assert.equal(sphereWithArcs.arcCount, 11, 'offline: 11 arcs still rendered on the solid sphere');
+    assert.deepEqual(
+      sphereWithArcs.layers.sort(),
+      ['arcs-hit', 'arcs-past', 'arcs-upcoming'],
+      'arc layers kept offline',
+    );
+    assertSphere(sphereWithArcs);
 
     const cacheInfo = await offPage.evaluate<{ keys: string[]; urls: string[] }>(`(async () => {
       const keys = await caches.keys();
@@ -325,7 +371,7 @@ async function runWebKitSuite(srv: Awaited<ReturnType<typeof startTestServer>>):
     await page.waitForSelector('.globe-stage');
     const webgl = await page.getAttribute('.globe-stage', 'data-webgl');
     if (webgl === '1') {
-      await page.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
+      await waitForArcs(page, 11);
       assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);
       process.stdout.write('PASS e2e (WebKit): WebGL=1, keyboard nav, 11 arcs & 0 CSP violations\n');
     } else {
@@ -344,7 +390,12 @@ async function main(): Promise<void> {
   const srv = await startTestServer(true);
   try {
     await runChromiumSuite(srv);
-    await runWebKitSuite(srv);
+    if (process.env.FLAPS_E2E_SKIP_WEBKIT === '1') {
+      // Explicit, logged opt-out for hosts without WebKit system libraries. CI never sets it.
+      process.stdout.write('SKIP e2e (WebKit): FLAPS_E2E_SKIP_WEBKIT=1\n');
+    } else {
+      await runWebKitSuite(srv);
+    }
   } finally {
     await srv.close();
   }
