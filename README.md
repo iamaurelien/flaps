@@ -2,7 +2,13 @@
 
 Flaps is a self-hosted, mobile-first progressive web app to track your flights: upcoming and past flights, a 3D globe of your routes, a flight passport (distance, hours, countries, airlines), airport weather, simple push alerts (takeoff, landing) and iCal export. Split-flap look, passkey login, one Docker container, SQLite, no paid API.
 
-**Status:** milestone J0 (foundation: Node 24, Hono, Preact, passkeys, SQLite, CI, Docker).
+**Status:** milestones J0 to J3 are done and merged on `main` (foundation, PWA shell, flights list and add screens, 3D globe with routes and a flight sheet). Next: J4 (flight provider, tracking, weather). Not built yet: live tracking, airport weather, push alerts, boarding-pass scan, passport, iCal export. Private deployment (JD) waits for the owner's explicit go-ahead. Details in [docs/JALONS.md](docs/JALONS.md).
+
+**What works today:**
+
+- Single-owner passkey login, installable PWA (manifest, service worker).
+- Flights list (upcoming and past) and flight add screen, with a route suggestion from adsbdb when the provider is not `fake`.
+- 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. Positions are estimated from the schedule, not from live data.
 
 **License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
 
