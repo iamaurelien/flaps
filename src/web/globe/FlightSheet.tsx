@@ -1,3 +1,4 @@
+import { memo } from 'preact/compat';
 import { useEffect, useState } from 'preact/hooks';
 import { computeFlightProgress, formatProgressPercent } from '../../shared/flightProgress.ts';
 import type { Flight } from '../../shared/flights.ts';
@@ -42,12 +43,10 @@ function timeLeftLabel(phase: 'before' | 'airborne' | 'after', arrivalMs: number
   return formatDurationMs(arrivalMs - nowMs);
 }
 
-export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClock }: FlightSheetProps) {
-  const nowMs = useNow(now);
+/** Details of the open detent. Memoized: toggling the detent re-renders the sheet, not these rows. */
+const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: Flight; nowMs: number }) {
   const progress = computeFlightProgress(flight, nowMs);
-  const status = flightStatusDisplay(flight);
   const end = flight.divertedTo ?? flight.destination;
-  const percent = formatProgressPercent(progress.fraction);
   const depIso = new Date(progress.departureMs).toISOString();
   const arrIso = new Date(progress.arrivalMs).toISOString();
   const offsetText = formatDayOffsetBadge(flight.arrivalDayOffset);
@@ -56,50 +55,8 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
     progress.phase === 'airborne'
       ? fr.globe.flight.distanceFlown(formatDistanceKm(progress.flownKm), formatDistanceKm(progress.remainingKm))
       : fr.globe.flight.distanceTotal(formatDistanceKm(progress.totalKm));
-
   return (
-    <BottomSheet
-      titleId="flight-sheet-title"
-      focusKey={flight.id}
-      snap={snap}
-      onSnapChange={onSnapChange}
-      onClose={onClose}
-      title={<SplitFlap value={flight.flightNumber} size="sm" label={flight.flightNumber} />}
-      headerExtra={
-        <span class={`status-pill status-pill--${status.tone}`}>
-          <span class="status-dot" aria-hidden="true" />
-          <span>{status.label}</span>
-        </span>
-      }
-      preview={
-        <div class="flight-sheet-preview" data-progress={progress.fraction.toFixed(4)}>
-          <div class="flight-sheet-route mono" translate={false}>
-            <span>{flight.origin.iata}</span>
-            <div
-              class="progress"
-              role="progressbar"
-              aria-label={fr.globe.flight.progressLabel}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(progress.fraction * 100)}
-              aria-valuetext={`${percent}, ${fr.globe.flight.estimatedPosition}`}
-            >
-              <div class="progress-fill" style={{ transform: `scaleX(${progress.fraction})` }} />
-            </div>
-            <span>{end.iata}</span>
-          </div>
-          {cancelled ? null : (
-            <p class="flight-sheet-estimate">
-              <span class="mono flight-sheet-percent" data-testid="flight-progress" translate={false}>
-                {percent}
-              </span>
-              {' · '}
-              {fr.globe.flight.estimatedPosition}
-            </p>
-          )}
-        </div>
-      }
-    >
+    <>
       <dl class="flight-sheet-grid">
         <div class="flight-sheet-leg">
           <dt>{fr.globe.flight.departure}</dt>
@@ -149,6 +106,61 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
         </dl>
       )}
       <p class="body-muted flight-sheet-note">{fr.globe.flight.estimateNote}</p>
+    </>
+  );
+});
+
+export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClock }: FlightSheetProps) {
+  const nowMs = useNow(now);
+  const progress = computeFlightProgress(flight, nowMs);
+  const status = flightStatusDisplay(flight);
+  const end = flight.divertedTo ?? flight.destination;
+  const percent = formatProgressPercent(progress.fraction);
+  const cancelled = flight.status === 'cancelled';
+  return (
+    <BottomSheet
+      titleId="flight-sheet-title"
+      focusKey={flight.id}
+      snap={snap}
+      onSnapChange={onSnapChange}
+      onClose={onClose}
+      title={<SplitFlap value={flight.flightNumber} size="sm" label={flight.flightNumber} />}
+      headerExtra={
+        <span class={`status-pill status-pill--${status.tone}`}>
+          <span class="status-dot" aria-hidden="true" />
+          <span>{status.label}</span>
+        </span>
+      }
+      preview={
+        <div class="flight-sheet-preview" data-progress={progress.fraction.toFixed(4)}>
+          <div class="flight-sheet-route mono" translate={false}>
+            <span>{flight.origin.iata}</span>
+            <div
+              class="progress"
+              role="progressbar"
+              aria-label={fr.globe.flight.progressLabel}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress.fraction * 100)}
+              aria-valuetext={`${percent}, ${fr.globe.flight.estimatedPosition}`}
+            >
+              <div class="progress-fill" style={{ transform: `scaleX(${progress.fraction})` }} />
+            </div>
+            <span>{end.iata}</span>
+          </div>
+          {cancelled ? null : (
+            <p class="flight-sheet-estimate">
+              <span class="mono flight-sheet-percent" data-testid="flight-progress" translate={false}>
+                {percent}
+              </span>
+              {' · '}
+              {fr.globe.flight.estimatedPosition}
+            </p>
+          )}
+        </div>
+      }
+    >
+      <FlightDetails flight={flight} nowMs={nowMs} />
     </BottomSheet>
   );
 }

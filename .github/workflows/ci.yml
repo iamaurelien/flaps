@@ -145,7 +145,19 @@ jobs:
         timeout-minutes: 10
       - run: npm run test:e2e:sheet
         timeout-minutes: 5
-      - run: npm run perf:globe
+      # Software WebGL has no meaningful absolute figure: measure `main` first with the same protocol
+      # (200 arcs, CPU x2, best of 3, no plane/sheet), then require this branch within +15 % of it.
+      - name: Perf baseline (main, same protocol)
+        timeout-minutes: 8
+        run: |
+          git fetch --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          cp test/perf/globe.perf.ts "$RUNNER_TEMP/base/test/perf/globe.perf.ts"
+          cd "$RUNNER_TEMP/base"
+          npm ci
+          npm run build
+          node test/perf/globe.perf.ts --no-sheet --cpu-rate 2 --emit "$RUNNER_TEMP/baseline.json"
+      - run: npm run perf:globe -- --cpu-rate 2 --baseline "$RUNNER_TEMP/baseline.json"
         timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         if: always()

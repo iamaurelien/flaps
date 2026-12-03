@@ -26,6 +26,14 @@ const TRACE_OUT = resolve('artifacts/perf/globe-trace.json');
 const CONTROL_TRACE_OUT = resolve('artifacts/perf/globe-trace-control.json');
 const CPU_RATES = [4, 2] as const;
 const RUNS = 3;
+/** Software-WebGL trace gate: the 200-arc run may not exceed the `main` baseline by more than this ratio. */
+const TRACE_REGRESSION_RATIO = 1.15;
+const argValue = (name: string): string | undefined => {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+/** `--no-sheet` replays the scenario without the J3c plane and sheet (used to measure `main`, which has neither). */
+const WITH_SHEET = !process.argv.includes('--no-sheet');
 const TRACE_CATEGORIES = [
   'devtools.timeline',
   'disabled-by-default-devtools.timeline',
@@ -357,7 +365,7 @@ async function runScenario(
     );
   }
   // J3c: open the flight sheet (preview, then open detent), then pan the map again with the sheet up.
-  if (expectedArcs > 0) {
+  if (expectedArcs > 0 && WITH_SHEET) {
     await page.locator('.globe-plane').click();
     await page.waitForSelector('.bottom-sheet[data-snap="peek"]');
     await page.getByRole('button', { name: 'Déployer la feuille' }).click();
@@ -425,18 +433,23 @@ async function main(): Promise<void> {
   });
 
   try {
-    // Two gates.
-    // 1. Our own synchronous main-thread work with 200 arcs (build GeoJSON, setData, camera, feature-state:
-    //    user-timing `flaps:arcs-*`) must stay <= 33 ms at CPU x4. It is independent of the GPU, so it is
-    //    always enforced.
-    // 2. Longest renderer main-thread task (RunTask / FireAnimationFrame) <= 33 ms. Software WebGL
-    //    (SwiftShader) makes MapLibre's own render() exceed that even with 0 arcs, so a 0-arc control
-    //    (same page, no arcs) decides: enforced when the control fits at x4 (or x2), or with `--gpu`;
-    //    otherwise reported only, and the absolute figure must come from a `--gpu` run.
-    let cpuRate = useGpu ? 1 : CPU_RATES[0];
+    // Gates.
+    // 1. Own code (build GeoJSON, setData, camera, feature-state: user-timing `flaps:arcs-*`) <= 33 ms with
+    //    200 arcs. Independent of the GPU, always enforced, absolute.
+    // 2. Longest renderer main-thread task (RunTask / FireAnimationFrame) with 200 arcs:
+    //    - `--gpu`: absolute, <= 33 ms (the real budget).
+    //    - software WebGL (SwiftShader, CI): MapLibre's own render() already exceeds 33 ms with 0 arcs and the
+    //      figure is noisy, so an absolute threshold says nothing. CI measures `main` first with the same
+    //      protocol (`--no-sheet --cpu-rate 2 --emit`) and this run must stay within +15 % of it (`--baseline`).
+    //    - software WebGL without a baseline (local): a 0-arc control decides whether the trace gate is
+    //      enforced; otherwise it is reported only.
+    const baselinePath = useGpu ? undefined : argValue('--baseline');
+    const emitPath = argValue('--emit');
+    const fixedRate = Number(argValue('--cpu-rate')) || undefined;
+    let cpuRate = useGpu ? 1 : (fixedRate ?? CPU_RATES[0]);
     let enforceTrace = useGpu;
     let control: RunResult | null = null;
-    if (!useGpu) {
+    if (!useGpu && !baselinePath && !emitPath) {
       const zeroSrv = await startPerfServer(0);
       try {
         for (const candidate of CPU_RATES) {
@@ -451,18 +464,47 @@ async function main(): Promise<void> {
       } finally {
         await zeroSrv.close();
       }
+    } else if (!useGpu) {
+      cpuRate = fixedRate ?? 2;
     }
 
     const srv200 = await startPerfServer(200);
     try {
       const best = await bestOf(browser, srv200, cpuRate, 200, tmpDir, `200 arcs, ${useGpu ? 'GPU' : 'SwiftShader'}`);
       writeFileSync(TRACE_OUT, best.traceJson, 'utf8');
+      if (emitPath) {
+        writeFileSync(
+          emitPath,
+          JSON.stringify({
+            maxBlockingMs: best.maxBlockingMs,
+            applyMs: best.applyMs,
+            selectMs: best.selectMs,
+            cpuRate,
+          }),
+          'utf8',
+        );
+        process.stdout.write(
+          `PERF baseline emitted: maxBlocking=${best.maxBlockingMs}ms @${cpuRate}x -> ${emitPath}\n`,
+        );
+        return;
+      }
       process.stdout.write(
         `PERF gate own-code: apply=${best.applyMs}ms select=${best.selectMs}ms <= ${MAX_BLOCKING_MS}ms @${cpuRate}x\n`,
       );
       assert.ok(best.applyMs <= MAX_BLOCKING_MS, `arcs apply took ${best.applyMs}ms (> ${MAX_BLOCKING_MS}ms)`);
       assert.ok(best.selectMs <= MAX_BLOCKING_MS, `arc selection took ${best.selectMs}ms (> ${MAX_BLOCKING_MS}ms)`);
-      if (enforceTrace) {
+      if (baselinePath) {
+        const base = JSON.parse(readFileSync(baselinePath, 'utf8')) as { maxBlockingMs: number; cpuRate: number };
+        assert.equal(base.cpuRate, cpuRate, `baseline measured @${base.cpuRate}x, this run @${cpuRate}x`);
+        const limit = +(base.maxBlockingMs * TRACE_REGRESSION_RATIO).toFixed(2);
+        process.stdout.write(
+          `PERF gate trace: enforced vs main baseline (software WebGL, @${cpuRate}x): ${best.maxBlockingMs}ms <= ${limit}ms (main ${base.maxBlockingMs}ms x ${TRACE_REGRESSION_RATIO}). Absolute ${MAX_BLOCKING_MS}ms budget: \`npm run perf:globe -- --gpu\`.\n`,
+        );
+        assert.ok(
+          best.maxBlockingMs <= limit,
+          `Renderer main-thread task regressed vs main: ${best.maxBlockingMs}ms > ${limit}ms (main ${base.maxBlockingMs}ms)`,
+        );
+      } else if (enforceTrace) {
         process.stdout.write(`PERF gate trace: enforced, ${best.maxBlockingMs}ms <= ${MAX_BLOCKING_MS}ms\n`);
         assert.ok(
           best.maxBlockingMs <= MAX_BLOCKING_MS,

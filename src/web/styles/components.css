@@ -1111,11 +1111,12 @@
   transform: rotate(var(--north-correction, 0deg));
   pointer-events: none;
 }
+/* The credit stays above the sheet: lifted with a transform (no layout). 20px = credit offset above the tab bar. */
 .globe-stage[data-sheet="peek"] .globe-credit {
-  bottom: calc(var(--tabbar-space) + var(--sheet-peek-h) + var(--space-1));
+  transform: translateY(calc(-1 * (var(--sheet-peek-h) + 20px)));
 }
 .globe-stage[data-sheet="open"] .globe-credit {
-  bottom: calc(var(--tabbar-space) + var(--sheet-open-h) + var(--space-1));
+  transform: translateY(calc(-1 * (var(--sheet-open-h) + 20px)));
 }
 
 /* Bottom sheet (J3c): two detents, translateY only */
