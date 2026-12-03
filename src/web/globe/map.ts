@@ -77,6 +77,8 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     transformRequest: (url: string) => ({ url, credentials: 'same-origin' }),
   });
   map.touchZoomRotate.disableRotation();
+  // Shift+←/→ would rotate the map by ±15°: the bearing stays at 0 like drag and touch.
+  map.keyboard.disableRotation();
 
   const labels = createAirportLabels(map);
   const planes = createPlaneController(map, (id) => selectFlight(id));

@@ -48,15 +48,19 @@ function buildIcon(): SVGSVGElement {
   return svg;
 }
 
-/** Screen angle (degrees clockwise from "up") of geographic north at a point of the globe. */
-function screenNorthAngle(map: MapLibreMap, lon: number, lat: number): number {
+/**
+ * Meridian convergence at a point: angle (degrees clockwise) between geographic north on screen and the
+ * map's own north. `map.project` already includes `-bearing`, and the `rotationAlignment: 'map'` marker
+ * subtracts the bearing again, so the bearing is added back here: only the globe curvature remains.
+ */
+export function screenNorthAngle(map: MapLibreMap, lon: number, lat: number): number {
   const dir = lat + NORTH_PROBE_DEG > 89 ? -1 : 1;
   const a = map.project([lon, lat]);
   const b = map.project([lon, lat + dir * NORTH_PROBE_DEG]);
   const dx = (b.x - a.x) * dir;
   const dy = (b.y - a.y) * dir;
   if (dx === 0 && dy === 0) return 0;
-  return (Math.atan2(dx, -dy) * 180) / Math.PI;
+  return (Math.atan2(dx, -dy) * 180) / Math.PI + map.getBearing();
 }
 
 /**
@@ -95,10 +99,13 @@ export function createPlaneController(
   let timer: number | undefined;
   const setTicking = (on: boolean) => {
     if (on === (timer !== undefined)) return;
-    if (on) timer = window.setInterval(onVisible, REFRESH_MS);
-    else {
+    if (on) {
+      timer = window.setInterval(onVisible, REFRESH_MS);
+      document.addEventListener('visibilitychange', onVisible);
+    } else {
       window.clearInterval(timer);
       timer = undefined;
+      document.removeEventListener('visibilitychange', onVisible);
     }
   };
 
@@ -145,7 +152,9 @@ export function createPlaneController(
         plane.marker.setRotation(progress.headingDeg);
     }
     setListening(planes.size > 0);
-    setTicking(list.upcoming.some((f) => f.status === 'active'));
+    // Tick while an `active` flight has not landed yet (estimated), so a plane appears at take-off and disappears at
+    // landing; no ticker once every active flight is past its arrival.
+    setTicking(list.upcoming.some((f) => f.status === 'active' && computeFlightProgress(f, nowMs).phase !== 'after'));
     syncCorrection();
   };
 
@@ -153,7 +162,6 @@ export function createPlaneController(
   function onVisible(): void {
     if (!document.hidden && timer !== undefined) refresh();
   }
-  document.addEventListener('visibilitychange', onVisible);
 
   return {
     setFlights: (next) => {
@@ -168,7 +176,6 @@ export function createPlaneController(
         progress: p.progress,
       })),
     destroy: () => {
-      document.removeEventListener('visibilitychange', onVisible);
       setListening(false);
       setTicking(false);
       for (const plane of planes.values()) plane.marker.remove();
