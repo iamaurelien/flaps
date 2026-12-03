@@ -11,10 +11,10 @@ export function readGlobePalette(root: Element = document.documentElement): Glob
   const s = window.getComputedStyle(root);
   const pick = (k: string, fb: string) => s.getPropertyValue(k).trim() || fb;
   return {
-    land: pick('--globe-land', '#19202a'),
-    ocean: pick('--globe-ocean', '#0e1319'),
-    ice: pick('--globe-ice', '#232c38'),
-    boundary: pick('--globe-boundary', '#2c3644'),
+    land: pick('--globe-land', '#4e5d6d'),
+    ocean: pick('--globe-ocean', '#172b3a'),
+    ice: pick('--globe-ice', '#697a8c'),
+    boundary: pick('--globe-boundary', '#7e90a3'),
   };
 }
 
