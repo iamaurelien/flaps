@@ -24,6 +24,7 @@ const MAX_BLOCKING_MS = 33;
 const TRACE_OUT = resolve('artifacts/perf/globe-trace.json');
 const CONTROL_TRACE_OUT = resolve('artifacts/perf/globe-trace-control.json');
 const CPU_RATES = [4, 2] as const;
+const RUNS = 3;
 const TRACE_CATEGORIES = [
   'devtools.timeline',
   'disabled-by-default-devtools.timeline',
@@ -388,6 +389,30 @@ async function runScenario(
   return analyzeTrace(readFileSync(tmpTracePath, 'utf8'));
 }
 
+function line(label: string, r: RunResult, cpuRate: number): string {
+  return `PERF ${label} @${cpuRate}x: maxBlocking=${r.maxBlockingMs}ms (FireAF=${r.maxFireAnimationFrameMs}ms, RunTask=${r.maxRunTaskMs}ms, rAF n=${r.rafCount} p50=${r.rafP50Ms}ms p95=${r.rafP95Ms}ms max=${r.rafMaxMs}ms)`;
+}
+
+/** Runs the scenario RUNS times and keeps the run with the smallest max main-thread task (least noisy). */
+async function bestOf(
+  browser: import('playwright').Browser,
+  srv: Awaited<ReturnType<typeof startPerfServer>>,
+  cpuRate: number,
+  arcs: number,
+  tmpDir: string,
+  label: string,
+): Promise<RunResult> {
+  const runs: RunResult[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const res = await runScenario(browser, srv, cpuRate, arcs, join(tmpDir, `${label}-${i}.json`));
+    runs.push(res);
+    process.stdout.write(`${line(`${label} run ${i + 1}/${RUNS}`, res, cpuRate)}\n`);
+  }
+  const best = runs.reduce((a, b) => (b.maxBlockingMs < a.maxBlockingMs ? b : a));
+  process.stdout.write(`${line(`best-of-${RUNS} (${label})`, best, cpuRate)}\n`);
+  return best;
+}
+
 async function main(): Promise<void> {
   const useGpu = process.argv.includes('--gpu');
   mkdirSync(resolve('artifacts/perf'), { recursive: true });
@@ -400,25 +425,24 @@ async function main(): Promise<void> {
   });
 
   try {
+    // Calibration: the 0-arc control picks the CPU rate (x4, else x2). If the control itself exceeds the
+    // budget at both rates the runner cannot measure it: fail loudly instead of lowering the rate further.
     let cpuRate = 1;
     if (!useGpu) {
       const zeroSrv = await startPerfServer(0);
       try {
-        let control: RunResult | null = null;
+        let last: RunResult | null = null;
         for (const candidate of CPU_RATES) {
-          control = await runScenario(browser, zeroSrv, candidate, 0, join(tmpDir, `ctrl${candidate}.json`));
-          process.stdout.write(
-            `PERF calibration 0-arc @${candidate}x: maxBlocking=${control.maxBlockingMs}ms (FireAF=${control.maxFireAnimationFrameMs}ms, RunTask=${control.maxRunTaskMs}ms, rAF n=${control.rafCount} p50=${control.rafP50Ms}ms p95=${control.rafP95Ms}ms max=${control.rafMaxMs}ms)\n`,
-          );
-          writeFileSync(CONTROL_TRACE_OUT, control.traceJson, 'utf8');
-          if (control.maxBlockingMs <= MAX_BLOCKING_MS) {
+          last = await bestOf(browser, zeroSrv, candidate, 0, tmpDir, 'control 0-arc');
+          writeFileSync(CONTROL_TRACE_OUT, last.traceJson, 'utf8');
+          if (last.maxBlockingMs <= MAX_BLOCKING_MS) {
             cpuRate = candidate;
             break;
           }
         }
         assert.ok(
           cpuRate > 1,
-          `0-arc control exceeds ${MAX_BLOCKING_MS}ms at every CPU rate (${CPU_RATES.join('x, ')}x; last ${control?.maxBlockingMs}ms): this runner cannot measure the frame budget, refusing to lower the rate further`,
+          `0-arc control exceeds ${MAX_BLOCKING_MS}ms at every CPU rate (${CPU_RATES.join('x, ')}x; best ${last?.maxBlockingMs}ms): this runner cannot measure the frame budget`,
         );
       } finally {
         await zeroSrv.close();
@@ -427,22 +451,11 @@ async function main(): Promise<void> {
 
     const srv200 = await startPerfServer(200);
     try {
-      const runs: RunResult[] = [];
-      for (let i = 0; i < 3; i++) {
-        const res = await runScenario(browser, srv200, cpuRate, 200, join(tmpDir, `run-${i}.json`));
-        runs.push(res);
-        process.stdout.write(
-          `PERF 200-arcs run ${i + 1}/3 @${cpuRate}x: maxBlocking=${res.maxBlockingMs}ms (FireAF=${res.maxFireAnimationFrameMs}ms, RunTask=${res.maxRunTaskMs}ms, rAF n=${res.rafCount} p50=${res.rafP50Ms}ms p95=${res.rafP95Ms}ms max=${res.rafMaxMs}ms)\n`,
-        );
-      }
-      const best = runs.reduce((a, b) => (b.maxBlockingMs < a.maxBlockingMs ? b : a));
+      const best = await bestOf(browser, srv200, cpuRate, 200, tmpDir, `200 arcs, ${useGpu ? 'GPU' : 'SwiftShader'}`);
       writeFileSync(TRACE_OUT, best.traceJson, 'utf8');
-      process.stdout.write(
-        `PERF best-of-3 (200 arcs, @${cpuRate}x${useGpu ? ', GPU' : ', SwiftShader'}): maxBlocking=${best.maxBlockingMs}ms (limit ${MAX_BLOCKING_MS}ms), FireAF=${best.maxFireAnimationFrameMs}ms, RunTask=${best.maxRunTaskMs}ms, rAF n=${best.rafCount} p50=${best.rafP50Ms}ms p95=${best.rafP95Ms}ms max=${best.rafMaxMs}ms\n`,
-      );
       assert.ok(
         best.maxBlockingMs <= MAX_BLOCKING_MS,
-        `Renderer main-thread task exceeded ${MAX_BLOCKING_MS}ms: ${best.maxBlockingMs}ms`,
+        `Renderer main-thread task exceeded ${MAX_BLOCKING_MS}ms with 200 arcs: ${best.maxBlockingMs}ms`,
       );
     } finally {
       await srv200.close();
