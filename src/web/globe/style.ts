@@ -5,6 +5,10 @@ export interface GlobePalette {
   ocean: string;
   ice: string;
   boundary: string;
+  arcUpcoming: string;
+  arcPast: string;
+  arcActive: string;
+  arcSelected: string;
 }
 
 export function readGlobePalette(root: Element = document.documentElement): GlobePalette {
@@ -15,6 +19,10 @@ export function readGlobePalette(root: Element = document.documentElement): Glob
     ocean: pick('--globe-ocean', '#172b3a'),
     ice: pick('--globe-ice', '#697a8c'),
     boundary: pick('--globe-boundary', '#7e90a3'),
+    arcUpcoming: pick('--globe-arc-upcoming', '#34c0d2'),
+    arcPast: pick('--globe-arc-past', '#8592a3'),
+    arcActive: pick('--globe-arc-active', '#34c0d2'),
+    arcSelected: pick('--globe-arc-selected', '#edf1f5'),
   };
 }
 
@@ -55,12 +63,36 @@ export interface PaintableMap {
   setPaintProperty(layerId: string, name: string, value: unknown): unknown;
 }
 
-export function applyGlobePalette(map: PaintableMap, palette: GlobePalette): void {
-  const props: ReadonlyArray<readonly [string, string, string]> = [
-    ['land-bg', 'background-color', palette.land],
+export function arcPastColorExpr(palette: GlobePalette): unknown[] {
+  return ['case', ['boolean', ['feature-state', 'selected'], false], palette.arcSelected, palette.arcPast];
+}
+
+export function arcUpcomingColorExpr(palette: GlobePalette): unknown[] {
+  return [
+    'case',
+    ['boolean', ['feature-state', 'selected'], false],
+    palette.arcSelected,
+    ['==', ['get', 'kind'], 'active'],
+    palette.arcActive,
+    palette.arcUpcoming,
+  ];
+}
+
+/**
+ * Repaints every themed layer in place (theme switch: never `setStyle`).
+ * `sphere` is the solid-sphere colour shown while the basemap is unavailable (ocean, so the globe
+ * stays readable on the page background in both themes); with tiles it is the land colour.
+ */
+export function applyGlobePalette(map: PaintableMap, palette: GlobePalette, sphere: string = palette.land): void {
+  const props: ReadonlyArray<readonly [string, string, unknown]> = [
+    ['land-bg', 'background-color', sphere],
     ['water', 'fill-color', palette.ocean],
     ['landcover-ice', 'fill-color', palette.ice],
     ['boundary-country', 'line-color', palette.boundary],
+    ['arcs-past', 'line-color', arcPastColorExpr(palette)],
+    ['arcs-upcoming', 'line-color', arcUpcomingColorExpr(palette)],
+    ['airports-dots', 'circle-color', ['case', ['get', 'hasUpcoming'], palette.arcUpcoming, palette.arcPast]],
+    ['airports-dots', 'circle-stroke-color', palette.land],
   ];
   for (const [id, prop, val] of props) {
     if (map.getLayer(id)) map.setPaintProperty(id, prop, val);

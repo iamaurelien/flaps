@@ -102,6 +102,13 @@ describe('globe palette WCAG contrast', () => {
     ).toBeGreaterThanOrEqual(2.0);
   });
 
+  it('keeps the tile-less sphere (painted with the ocean token) readable on the page background in both themes', () => {
+    const darkContrast = wcagContrast(dark['--globe-ocean'], dark['--bg']);
+    const lightContrast = wcagContrast(mediaLight['--globe-ocean'], mediaLight['--bg']);
+    expect(darkContrast, `dark ocean-sphere/bg contrast (${darkContrast.toFixed(2)}:1)`).toBeGreaterThanOrEqual(1.3);
+    expect(lightContrast, `light ocean-sphere/bg contrast (${lightContrast.toFixed(2)}:1)`).toBeGreaterThanOrEqual(2.0);
+  });
+
   it('keeps both light theme blocks identical for globe tokens', () => {
     expect(mediaLight).toEqual(explicitLight);
   });

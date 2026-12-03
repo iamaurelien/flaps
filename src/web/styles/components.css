@@ -1056,3 +1056,17 @@
 .globe-credit a {
   color: var(--text-primary);
 }
+.globe-iata-label {
+  padding: 2px 6px;
+  border-radius: var(--radius-cell);
+  background: var(--flap-bg);
+  color: var(--flap-fg);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  pointer-events: none;
+  box-shadow: var(--shadow-sm);
+}

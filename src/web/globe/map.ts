@@ -1,8 +1,14 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import type { ArcFeature } from '../../shared/arcs.ts';
+import { buildAirportsFeatureCollection, listArcSources, toArcFeature } from '../../shared/arcs.ts';
+import type { Flight, FlightList } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
+import { createAirportLabels, ensureAirportsLayer, setAirportsData } from './airports.ts';
+import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSelectedArc } from './arcs.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
+import { applyFitPlan, flyToFlightOnGlobe, planFitFlights } from './camera.ts';
 import { applyGlobePalette, buildBasemapLayers, buildGlobeStyle, readGlobePalette } from './style.ts';
 
 let workerReady = false;
@@ -12,10 +18,26 @@ export interface GlobeCallbacks {
   onBasemapUnavailable?: (unavailable: boolean) => void;
   onContextLost?: (lost: boolean) => void;
   onNeedsRecreate?: () => void;
+  onSelectFlight?: (flight: Flight | null) => void;
 }
 
 export interface GlobeController {
+  setFlights: (list: FlightList) => void;
+  selectFlight: (flightId: string | null) => void;
+  flyToFlight: (flightIdOrNumber: string, durationMs?: number) => boolean;
   destroy: () => void;
+}
+
+/** User-timing entry for the synchronous main-thread cost of our own globe code (read by the perf harness). */
+const SLICE_MS = 8;
+
+function yieldToMain(): Promise<void> {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  return sched?.yield ? sched.yield() : new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function measure(name: string, start: number): void {
+  performance.measure(name, { start, end: performance.now() });
 }
 
 export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): GlobeController {
@@ -26,9 +48,15 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
 
   const abort = new AbortController();
   let destroyed = false;
+  let loaded = false;
   let basemapAttached = false;
   let contextLost = false;
   let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingFlights: FlightList | null = null;
+  let flightById = new Map<string, Flight>();
+  let lastArcsData: { type: 'FeatureCollection'; features: ArcFeature[] } = { type: 'FeatureCollection', features: [] };
+  let applyGen = 0;
+  let selectedId: string | null = null;
 
   const map = new MapLibreMap({
     container,
@@ -49,42 +77,129 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   });
   map.touchZoomRotate.disableRotation();
 
+  const labels = createAirportLabels(map);
+
+  const selectFlight = (nextId: string | null): void => {
+    if (destroyed) return;
+    const t0 = performance.now();
+    const validId = nextId && flightById.has(nextId) ? nextId : null;
+    setSelectedArc(map, selectedId, validId);
+    selectedId = validId;
+    const flight = validId ? (flightById.get(validId) ?? null) : null;
+    labels.setSelectedFlight(flight);
+    callbacks.onSelectFlight?.(flight);
+    measure('flaps:arcs-select', t0);
+  };
+
+  // Applying many flights is split into slices of at most SLICE_MS of synchronous work, yielding to the
+  // main thread in between, so 200 arcs never produce a long task (each slice is a `flaps:arcs-apply` entry).
+  const applyFlights = async (list: FlightList): Promise<void> => {
+    const gen = ++applyGen;
+    let sliceStart = performance.now();
+    const endSlice = (): void => measure('flaps:arcs-apply', sliceStart);
+    const next = async (): Promise<boolean> => {
+      endSlice();
+      await yieldToMain();
+      sliceStart = performance.now();
+      return !destroyed && gen === applyGen;
+    };
+
+    const sources = listArcSources(list);
+    flightById = new Map(sources.map(({ flight }) => [flight.id, flight]));
+    const palette = readGlobePalette();
+    ensureArcsLayers(map, palette);
+    ensureAirportsLayer(map, palette);
+    if (selectedId && !flightById.has(selectedId)) selectFlight(null);
+
+    const features: ArcFeature[] = [];
+    for (const source of sources) {
+      features.push(toArcFeature(source));
+      if (performance.now() - sliceStart > SLICE_MS && !(await next())) return;
+    }
+    lastArcsData = { type: 'FeatureCollection', features };
+    setArcsData(map, lastArcsData);
+    setAirportsData(map, buildAirportsFeatureCollection(list));
+    if (!(await next())) return;
+    const plan = planFitFlights(map, list);
+    if (!(await next())) return;
+    applyFitPlan(map, plan);
+    endSlice();
+  };
+
+  const flyToFlight = (flightIdOrNumber: string, durationMs = 1500): boolean => {
+    if (destroyed || !loaded) return false;
+    const found =
+      flightById.get(flightIdOrNumber) ?? [...flightById.values()].find((f) => f.flightNumber === flightIdOrNumber);
+    if (!found) return false;
+    flyToFlightOnGlobe(map, found, durationMs);
+    return true;
+  };
+
+  // Without tiles the sphere is a flat disc: paint it as ocean so it stays readable on the page
+  // background in both themes (light land on light bg was 1.02:1).
+  const setBasemapUnavailable = (unavailable: boolean): void => {
+    if (destroyed) return;
+    const palette = readGlobePalette();
+    basemapAttached = !unavailable;
+    applyGlobePalette(map, palette, unavailable ? palette.ocean : palette.land);
+    callbacks.onBasemapUnavailable?.(unavailable);
+  };
+
   const attachBasemap = async (): Promise<void> => {
     if (destroyed || basemapAttached) return;
     if (navigator.onLine === false) {
-      callbacks.onBasemapUnavailable?.(true);
+      setBasemapUnavailable(true);
       return;
     }
     try {
       const src = await fetchOpenFreeMapSource(abort.signal);
       if (destroyed || basemapAttached) return;
       map.addSource('omt', { type: 'vector', tiles: src.tiles, minzoom: src.minzoom, maxzoom: src.maxzoom });
-      for (const layer of buildBasemapLayers(readGlobePalette())) map.addLayer(layer);
-      basemapAttached = true;
-      callbacks.onBasemapUnavailable?.(false);
+      const beforeId = map.getLayer(ARCS_PAST_LAYER) ? ARCS_PAST_LAYER : undefined;
+      for (const layer of buildBasemapLayers(readGlobePalette())) map.addLayer(layer, beforeId);
+      setBasemapUnavailable(false);
     } catch {
-      if (!destroyed) callbacks.onBasemapUnavailable?.(true);
+      setBasemapUnavailable(true);
     }
   };
 
   map.on('load', () => {
     if (destroyed) return;
+    loaded = true;
+    const palette = readGlobePalette();
+    ensureArcsLayers(map, palette);
+    ensureAirportsLayer(map, palette);
+    if (pendingFlights) {
+      void applyFlights(pendingFlights);
+      pendingFlights = null;
+    }
     callbacks.onReady?.();
     void attachBasemap();
   });
   map.on('error', () => {
-    if (!destroyed && navigator.onLine === false) callbacks.onBasemapUnavailable?.(true);
+    if (navigator.onLine === false) setBasemapUnavailable(true);
+  });
+
+  map.on('click', ARCS_HIT_LAYER, (e) => {
+    const id = e.features?.[0]?.id;
+    selectFlight(id != null ? String(id) : null);
+  });
+  map.on('click', (e) => {
+    if (!map.getLayer(ARCS_HIT_LAYER)) return;
+    if (map.queryRenderedFeatures(e.point, { layers: [ARCS_HIT_LAYER] }).length === 0) selectFlight(null);
   });
 
   const syncPalette = () => {
-    if (!destroyed && map.isStyleLoaded()) applyGlobePalette(map, readGlobePalette());
+    if (destroyed || !loaded) return;
+    const palette = readGlobePalette();
+    applyGlobePalette(map, palette, basemapAttached ? palette.land : palette.ocean);
   };
   const themeObserver = new MutationObserver(syncPalette);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const mq = window.matchMedia('(prefers-color-scheme: light)');
   mq.addEventListener('change', syncPalette);
 
-  const onOffline = () => callbacks.onBasemapUnavailable?.(true);
+  const onOffline = () => setBasemapUnavailable(true);
   const onOnline = () => (basemapAttached ? callbacks.onBasemapUnavailable?.(false) : void attachBasemap());
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
@@ -115,12 +230,24 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   canvas.addEventListener('webglcontextrestored', onRestored);
   document.addEventListener('visibilitychange', onVis);
 
+  const handle = { map, selectFlight, flyToFlight, getArcsData: () => lastArcsData };
+  (container as unknown as Record<string, unknown>).__flapsGlobe = handle;
+
   return {
+    setFlights: (list) => {
+      if (destroyed) return;
+      if (loaded) void applyFlights(list);
+      else pendingFlights = list;
+    },
+    selectFlight,
+    flyToFlight,
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
+      delete (container as unknown as Record<string, unknown>).__flapsGlobe;
       abort.abort();
       clearTimer();
+      labels.clear();
       themeObserver.disconnect();
       mq.removeEventListener('change', syncPalette);
       window.removeEventListener('offline', onOffline);

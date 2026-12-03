@@ -1,57 +1,125 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { startTestServer } from './flights.e2e.ts';
+import { waitForExpr } from './poll.ts';
 
 const TILEJSON =
   '{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/20260101/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":14,"attribution":"<a href=\\"https://evil.example\\">X</a>"}';
 
-async function main(): Promise<void> {
-  const srv = await startTestServer(true);
-  const browser = await chromium.launch({
-    headless: true,
-    args: [
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-      '--disable-dev-shm-usage',
-    ],
-  });
+const CHROMIUM_ARGS = [
+  '--use-angle=swiftshader',
+  '--enable-unsafe-swiftshader',
+  '--ignore-gpu-blocklist',
+  '--disable-dev-shm-usage',
+];
 
+interface SphereProbe {
+  dark: string[];
+  light: string[];
+  arcCount: number;
+  omt: boolean;
+  layers: string[];
+}
+
+const SPHERE_PROBE = `(async () => {
+  const h = document.querySelector('.globe-canvas').__flapsGlobe;
+  const map = h.map;
+  const read = () => [
+    map.getPaintProperty('land-bg', 'background-color'),
+    getComputedStyle(document.documentElement).getPropertyValue('--globe-ocean').trim(),
+  ];
+  const root = document.documentElement;
+  const original = root.dataset.theme;
+  const settle = () => new Promise((r) => { setTimeout(r, 1000); requestAnimationFrame(() => requestAnimationFrame(r)); });
+  root.dataset.theme = 'dark';
+  await settle();
+  const dark = read();
+  root.dataset.theme = 'light';
+  await settle();
+  const light = read();
+  if (original === undefined) delete root.dataset.theme; else root.dataset.theme = original;
+  await settle();
+  return {
+    dark, light,
+    arcCount: h.getArcsData().features.length,
+    omt: Boolean(map.getSource('omt')),
+    layers: map.getStyle().layers.map((l) => l.id).filter((id) => id.startsWith('arcs-')),
+  };
+})()`;
+
+function assertSphere(p: SphereProbe): void {
+  assert.deepEqual(p.dark, [p.dark[1], p.dark[1]], `dark sphere = ocean token: ${p.dark}`);
+  assert.deepEqual(p.light, [p.light[1], p.light[1]], `light sphere = ocean token: ${p.light}`);
+  assert.notEqual(p.dark[0], p.light[0], 'sphere colour follows the theme');
+}
+
+/** Rejects after `ms` instead of hanging forever (CI kills the whole job after 20 minutes otherwise). */
+async function bounded<T>(label: string, ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms: ${label}`)), ms);
+  });
   try {
-    // 1. Lazy load, CSP, network allowlist, tile headers, attribution guard
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Arcs are applied in time slices after `ready`: wait for the status, the DOM count and the full feature set. */
+async function waitForArcs(page: import('playwright').Page, count: number): Promise<void> {
+  await page.waitForSelector(`[data-globe-status="ready"][data-globe-arcs="${count}"]`, { timeout: 15_000 });
+  await waitForExpr(
+    page,
+    `document.querySelector('.globe-canvas')?.__flapsGlobe?.getArcsData().features.length === ${count}`,
+  );
+  await page.waitForTimeout(300);
+}
+
+async function mockOpenFreeMap(
+  ctx: import('playwright').BrowserContext,
+  stats?: { tileJson: number; tiles: number; badHeaders: string[] },
+): Promise<void> {
+  await ctx.route('https://tiles.openfreemap.org/**', async (route) => {
+    const url = route.request().url();
+    if (stats) {
+      const h = await route.request().allHeaders();
+      if (h.referer || h.cookie) stats.badHeaders.push(`${url} referer=${h.referer ?? ''} cookie=${h.cookie ?? ''}`);
+    }
+    if (url === 'https://tiles.openfreemap.org/planet') {
+      if (stats) stats.tileJson += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: TILEJSON,
+      });
+    }
+    if (url.startsWith('https://tiles.openfreemap.org/planet/') && url.endsWith('.pbf')) {
+      if (stats) stats.tiles += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/x-protobuf',
+        headers: { 'access-control-allow-origin': '*' },
+        body: Buffer.alloc(0),
+      });
+    }
+    return route.abort('blockedbyclient');
+  });
+}
+
+async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>): Promise<void> {
+  const browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });
+  try {
+    // 1. Lazy load, CSP, network allowlist, tile headers, arcs, camera, selection, 5 round-trips
     const ctx = await browser.newContext({
       viewport: { width: 390, height: 844 },
       reducedMotion: 'reduce',
       serviceWorkers: 'block',
     });
     await ctx.addCookies([{ name: srv.cookieName, value: srv.cookieValue, url: srv.url }]);
-    let tileJsonCount = 0;
-    let tileCount = 0;
-    const badHeaders: string[] = [];
-    await ctx.route('https://tiles.openfreemap.org/**', async (route) => {
-      const url = route.request().url();
-      const h = await route.request().allHeaders();
-      if (h.referer || h.cookie) badHeaders.push(`${url} referer=${h.referer ?? ''} cookie=${h.cookie ?? ''}`);
-      if (url === 'https://tiles.openfreemap.org/planet') {
-        tileJsonCount += 1;
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          headers: { 'access-control-allow-origin': '*' },
-          body: TILEJSON,
-        });
-      }
-      if (url.startsWith('https://tiles.openfreemap.org/planet/') && url.endsWith('.pbf')) {
-        tileCount += 1;
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/x-protobuf',
-          headers: { 'access-control-allow-origin': '*' },
-          body: Buffer.alloc(0),
-        });
-      }
-      return route.abort('blockedbyclient');
-    });
+    const stats = { tileJson: 0, tiles: 0, badHeaders: [] as string[] };
+    await mockOpenFreeMap(ctx, stats);
 
     const urls: string[] = [];
     const errors: string[] = [];
@@ -72,7 +140,7 @@ async function main(): Promise<void> {
     );
 
     await page.getByRole('link', { name: 'Globe' }).click();
-    await page.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
+    await waitForArcs(page, 11);
     await page.waitForSelector('canvas.maplibregl-canvas');
     await page.waitForTimeout(400);
 
@@ -89,11 +157,81 @@ async function main(): Promise<void> {
       urls.some((u) => /\/assets\/maplibre-gl-worker-[^/]+\.js$/.test(u)),
       'worker loaded',
     );
-    assert.ok(tileJsonCount >= 1 && tileCount >= 1, 'TileJSON & worker tiles intercepted');
-    assert.deepEqual(badHeaders, [], `leaked headers: ${badHeaders.join('; ')}`);
+    assert.ok(stats.tileJson >= 1 && stats.tiles >= 1, 'TileJSON & worker tiles intercepted');
+    assert.deepEqual(stats.badHeaders, [], `leaked headers: ${stats.badHeaders.join('; ')}`);
     const credit = await page.locator('.globe-credit').textContent();
     assert.ok(credit?.includes('OpenMapTiles') && credit?.includes('OpenStreetMap'));
     assert.equal(await page.locator('a[href*="evil.example"]').count(), 0);
+
+    // Inspect MapLibre layers, 11 arcs, camera bounds, selection via feature-state, and theme repaint
+    const mapCheck = await page.evaluate<{
+      arcLayers: string[];
+      arcCount: number;
+      hasCancelled: boolean;
+      divertedDest: string | null;
+      outsideCount: number;
+      selectedState: boolean;
+      labelCountAfterSelect: number;
+      labelCountAfterClear: number;
+      lightColor: string;
+    }>(`(() => {
+      const h = document.querySelector('.globe-canvas').__flapsGlobe;
+      const map = h.map;
+      const layers = map.getStyle().layers.map(l => l.id);
+      const arcLayers = layers.filter(id => id.startsWith('arcs-'));
+      const data = h.getArcsData();
+      const features = data.features || [];
+      const pad = { top: 80, right: 24, bottom: 96, left: 24 };
+      const w = map.getContainer().clientWidth;
+      const ht = map.getContainer().clientHeight;
+      let outsideCount = 0;
+      for (const f of features) {
+        const coords = f.geometry.type === 'LineString'
+          ? [f.geometry.coordinates[0], f.geometry.coordinates[f.geometry.coordinates.length - 1]]
+          : [f.geometry.coordinates[0][0], f.geometry.coordinates[f.geometry.coordinates.length - 1].slice(-1)[0]];
+        for (const pt of coords) {
+          const p = map.project(pt);
+          if (p.x < pad.left - 1 || p.x > w - pad.right + 1 || p.y < pad.top - 1 || p.y > ht - pad.bottom + 1) {
+            outsideCount += 1;
+          }
+        }
+      }
+      const firstId = features[0].id;
+      h.selectFlight(firstId);
+      const selectedState = Boolean(map.getFeatureState({ source: 'arcs', id: firstId })?.selected);
+      const labelCountAfterSelect = document.querySelectorAll('.globe-iata-label').length;
+      h.selectFlight(null);
+      const labelCountAfterClear = document.querySelectorAll('.globe-iata-label').length;
+      document.documentElement.dataset.theme = 'light';
+      return new Promise((resolve) => requestAnimationFrame(() => {
+        const expr = map.getPaintProperty('arcs-upcoming', 'line-color');
+        document.documentElement.dataset.theme = 'dark';
+        resolve({
+          arcLayers,
+          arcCount: features.length,
+          hasCancelled: features.some(f => f.properties.flightNumber === 'AF6204'),
+          divertedDest: features.find(f => f.properties.flightNumber === 'IB6251')?.properties.destination ?? null,
+          outsideCount,
+          selectedState,
+          labelCountAfterSelect,
+          labelCountAfterClear,
+          lightColor: JSON.stringify(expr),
+        });
+      }));
+    })()`);
+
+    assert.deepEqual(mapCheck.arcLayers.sort(), ['arcs-hit', 'arcs-past', 'arcs-upcoming'], 'exact 3 arc layers');
+    assert.equal(mapCheck.arcCount, 11, '12 fake flights -> 11 arcs (cancelled excluded)');
+    assert.equal(mapCheck.hasCancelled, false, 'cancelled AF6204 excluded');
+    assert.equal(mapCheck.divertedDest, 'BOS', 'diverted IB6251 ends at BOS');
+    assert.equal(mapCheck.outsideCount, 0, 'all projected endpoints fall inside padded frame');
+    assert.equal(mapCheck.selectedState, true, 'selection uses feature-state');
+    assert.equal(mapCheck.labelCountAfterSelect, 2, '2 DOM IATA labels for selected flight');
+    assert.equal(mapCheck.labelCountAfterClear, 0, '0 DOM IATA labels when deselected');
+    assert.ok(
+      mapCheck.lightColor.includes('#0b6b79'),
+      `theme updated arc paint via setPaintProperty: ${mapCheck.lightColor}`,
+    );
 
     const originHost = new URL(srv.url).host;
     for (const u of urls) {
@@ -102,12 +240,128 @@ async function main(): Promise<void> {
       assert.ok(p.host === originHost || p.hostname === 'tiles.openfreemap.org', `unexpected host: ${u}`);
       assert.ok(!p.pathname.includes('/fonts/') && !p.pathname.includes('/sprites/'), `forbidden asset: ${u}`);
     }
+
+    // 5 round-trips #/globe <-> #/flights: single canvas, zero console errors
+    for (let i = 0; i < 5; i++) {
+      await page.getByRole('link', { name: 'Vols' }).click();
+      await page.waitForSelector('.flight-list');
+      assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 0);
+      await page.getByRole('link', { name: 'Globe' }).click();
+      await page.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
+      assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);
+    }
+
     assert.deepEqual(await page.evaluate<string[]>('window.__csp'), [], 'zero CSP violations');
     assert.deepEqual(errors, [], `console errors: ${errors.join('; ')}`);
     await ctx.close();
-    process.stdout.write('PASS e2e: globe lazy load, CSP, network allowlist & tile headers\n');
+    process.stdout.write('PASS e2e: globe lazy load, arcs, camera, selection, CSP & 5 round-trips\n');
 
-    // 2. No-WebGL fallback: chunk not downloaded, fallback visible, warning logged
+    // 2. Offline Service Worker test: banner visible, globe + arcs rendered on solid sphere, zero tiles cached
+    const offCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+      serviceWorkers: 'allow',
+    });
+    await offCtx.addCookies([{ name: srv.cookieName, value: srv.cookieValue, url: srv.url }]);
+    await mockOpenFreeMap(offCtx);
+    const offPage = await offCtx.newPage();
+    offPage.setDefaultTimeout(15_000);
+    offPage.setDefaultNavigationTimeout(20_000);
+    const offPageErrors: string[] = [];
+    const offLog: string[] = [];
+    offPage.on('pageerror', (e) => offPageErrors.push(e.message));
+    offPage.on('console', (m) => offLog.push(`console.${m.type()}: ${m.text()}`));
+    offPage.on('requestfailed', (r) => offLog.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ''}`));
+
+    // Whole scenario is bounded; on failure the page/SW state is printed and the context is always closed.
+    const offlineScenario = async (): Promise<void> => {
+      await offPage.goto(`${srv.url}/#/flights`, { waitUntil: 'networkidle' });
+      await offPage.waitForSelector('.flight-list');
+      // Registration happens on `load`; poll it (a bare `serviceWorker.ready` never settles if it fails).
+      await waitForExpr(
+        offPage,
+        'navigator.serviceWorker.getRegistration().then((r) => Boolean(r && r.active))',
+        20_000,
+      );
+      // First install: clients.claim() fires `controllerchange`, and the app reloads itself once.
+      await waitForExpr(offPage, 'navigator.serviceWorker.controller !== null', 20_000);
+      await offPage.waitForLoadState('networkidle');
+      await offPage.waitForTimeout(500);
+      await offPage.waitForSelector('.flight-list');
+
+      // Navigate to Globe while offline: SW precache serves globe chunk + worker; banner visible on solid sphere
+      await offCtx.setOffline(true);
+      await offPage.getByRole('link', { name: 'Globe' }).click();
+      await offPage.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
+      await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
+      const bannerText = await offPage.locator('.globe-banner').textContent();
+      assert.ok(bannerText?.includes('Fond de carte indisponible hors ligne'), `banner text: ${bannerText}`);
+      assert.equal(await offPage.locator('canvas.maplibregl-canvas').count(), 1);
+
+      // Offline from a cold navigation: no flights (the API is never cached) and no tile source.
+      // The solid sphere is painted with the ocean token in both themes so it stays readable.
+      const sphere = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
+      assert.equal(sphere.omt, false, 'offline: no tile source');
+      assertSphere(sphere);
+
+      // Go back online to load flights, then offline again: globe keeps 11 arcs rendered with offline banner
+      await offCtx.setOffline(false);
+      await offPage.getByRole('link', { name: 'Vols' }).click();
+      await offPage.waitForSelector('.flight-list');
+      await offPage.getByRole('link', { name: 'Globe' }).click();
+      await waitForArcs(offPage, 11);
+      await offCtx.setOffline(true);
+      await offPage.waitForSelector('.globe-banner', { timeout: 5_000 });
+      assert.equal(await offPage.getAttribute('.globe-stage', 'data-globe-arcs'), '11');
+      // Arcs stay rendered on the sphere once the basemap is gone (both themes).
+      const sphereWithArcs = await offPage.evaluate<SphereProbe>(SPHERE_PROBE);
+      assert.equal(sphereWithArcs.arcCount, 11, 'offline: 11 arcs still rendered on the solid sphere');
+      assert.deepEqual(
+        sphereWithArcs.layers.sort(),
+        ['arcs-hit', 'arcs-past', 'arcs-upcoming'],
+        'arc layers kept offline',
+      );
+      assertSphere(sphereWithArcs);
+
+      const cacheInfo = await offPage.evaluate<{ keys: string[]; urls: string[] }>(`(async () => {
+        const keys = await caches.keys();
+        const urls = [];
+        for (const k of keys) {
+          const c = await caches.open(k);
+          for (const r of await c.keys()) urls.push(r.url);
+        }
+        return { keys, urls };
+      })()`);
+      assert.ok(
+        cacheInfo.keys.length === 1 && cacheInfo.keys[0]?.startsWith('flaps-shell-'),
+        `caches: ${cacheInfo.keys}`,
+      );
+      assert.equal(
+        cacheInfo.urls.filter((u) => new URL(u).host !== originHost || u.includes('/planet') || u.includes('/api/'))
+          .length,
+        0,
+        'no cross-origin, tile, or /api URLs cached',
+      );
+      assert.deepEqual(offPageErrors, [], `offline pageerrors: ${offPageErrors.join('; ')}`);
+    };
+    try {
+      await bounded('offline SW scenario', 90_000, offlineScenario());
+    } catch (err) {
+      const state = await bounded(
+        'SW diagnostics',
+        5_000,
+        offPage.evaluate<string>(
+          `(async () => { const r = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ url: location.href, online: navigator.onLine, controller: Boolean(navigator.serviceWorker.controller), active: r?.active?.state ?? null, waiting: r?.waiting?.state ?? null, installing: r?.installing?.state ?? null }); })()`,
+        ),
+      ).catch((e: unknown) => `unavailable (${String(e)})`);
+      process.stderr.write(`offline scenario failed. SW state: ${state}\n${offLog.slice(-30).join('\n')}\n`);
+      throw err;
+    } finally {
+      await bounded('close offline context', 10_000, offCtx.close()).catch(() => undefined);
+    }
+    process.stdout.write('PASS e2e: offline SW banner, solid sphere with arcs & clean cache\n');
+
+    // 3. No-WebGL fallback: chunk not downloaded, fallback visible, warning logged
     const noGlCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },
       reducedMotion: 'reduce',
@@ -132,6 +386,65 @@ async function main(): Promise<void> {
     process.stdout.write('PASS e2e: no-WebGL fallback logged without downloading MapLibre chunk\n');
   } finally {
     await browser.close();
+  }
+}
+
+async function runWebKitSuite(srv: Awaited<ReturnType<typeof startTestServer>>): Promise<void> {
+  const browser = await webkit.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    });
+    await ctx.addCookies([{ name: srv.cookieName, value: srv.cookieValue, url: srv.url }]);
+    await mockOpenFreeMap(ctx);
+    const page = await ctx.newPage();
+    await page.addInitScript(
+      `window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.effectiveDirective+':'+e.blockedURI));`,
+    );
+    await page.goto(`${srv.url}/#/flights`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.flight-list');
+    // Keyboard navigation to Globe link
+    await page.getByRole('link', { name: 'Globe' }).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.globe-stage');
+    const webgl = await page.getAttribute('.globe-stage', 'data-webgl');
+    if (webgl === '1') {
+      await waitForArcs(page, 11);
+      assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);
+      process.stdout.write('PASS e2e (WebKit): WebGL=1, keyboard nav, 11 arcs & 0 CSP violations\n');
+    } else {
+      await page.waitForSelector('[data-globe-status="no-webgl"]');
+      assert.ok((await page.locator('.globe-card').textContent())?.includes('WebGL indisponible'));
+      process.stdout.write('PASS e2e (WebKit): WebGL=0 fallback verified, keyboard nav & 0 CSP violations\n');
+    }
+    assert.deepEqual(await page.evaluate<string[]>('window.__csp'), [], 'WebKit zero CSP violations');
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+}
+
+const WATCHDOG_MS = 8 * 60_000;
+
+async function main(): Promise<void> {
+  // Last resort: a stuck browser or server handle must fail the run, never hang it until the CI job timeout.
+  const watchdog = setTimeout(() => {
+    process.stderr.write(`globe e2e watchdog: no completion after ${WATCHDOG_MS / 1000}s, aborting\n`);
+    process.exit(1);
+  }, WATCHDOG_MS);
+  const srv = await startTestServer(true);
+  try {
+    await runChromiumSuite(srv);
+    if (process.env.FLAPS_E2E_SKIP_WEBKIT === '1') {
+      // Explicit, logged opt-out for hosts without WebKit system libraries. CI never sets it.
+      process.stdout.write('SKIP e2e (WebKit): FLAPS_E2E_SKIP_WEBKIT=1\n');
+    } else {
+      await runWebKitSuite(srv);
+    }
+  } finally {
+    clearTimeout(watchdog);
     await srv.close();
   }
 }
