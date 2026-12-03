@@ -71,12 +71,11 @@ export function createPlaneController(
   const planes = new Map<string, PlaneEntry>();
   let list: FlightList | null = null;
 
-  // North correction only depends on the camera. It is recomputed at most once per frame while the map
-  // moves, written only when it changes visibly, and the `move` listener exists only while a plane is shown.
-  let correctionFrame = 0;
+  // North correction only depends on the camera. It is recomputed inside MapLibre's own `move` event (already
+  // once per rendered frame: no extra requestAnimationFrame, which would add a callback to every frame), written
+  // only when it changes visibly, and the listener exists only while a plane is shown.
   let listening = false;
   const syncCorrection = () => {
-    correctionFrame = 0;
     for (const plane of planes.values()) {
       const [lon, lat] = plane.progress.position;
       const next = screenNorthAngle(map, lon, lat);
@@ -85,17 +84,21 @@ export function createPlaneController(
       plane.icon.style.setProperty('--north-correction', `${next.toFixed(1)}deg`);
     }
   };
-  const onMove = () => {
-    if (correctionFrame === 0) correctionFrame = requestAnimationFrame(syncCorrection);
-  };
   const setListening = (on: boolean) => {
     if (on === listening) return;
     listening = on;
-    if (on) map.on('move', onMove);
+    if (on) map.on('move', syncCorrection);
+    else map.off('move', syncCorrection);
+  };
+  // Progress ticker: exists only while the list has an active flight (status `active`), one refresh every
+  // 30 s, skipped while the tab is hidden. It never triggers a map render by itself (a marker update is DOM only).
+  let timer: number | undefined;
+  const setTicking = (on: boolean) => {
+    if (on === (timer !== undefined)) return;
+    if (on) timer = window.setInterval(onVisible, REFRESH_MS);
     else {
-      map.off('move', onMove);
-      cancelAnimationFrame(correctionFrame);
-      correctionFrame = 0;
+      window.clearInterval(timer);
+      timer = undefined;
     }
   };
 
@@ -142,14 +145,14 @@ export function createPlaneController(
         plane.marker.setRotation(progress.headingDeg);
     }
     setListening(planes.size > 0);
+    setTicking(list.upcoming.some((f) => f.status === 'active'));
     syncCorrection();
   };
 
-  // Progress is recomputed every 30 s (and when the tab becomes visible again), never per frame.
-  const onVisible = () => {
-    if (!document.hidden && planes.size + (list?.upcoming.some((f) => f.status === 'active') ? 1 : 0) > 0) refresh();
-  };
-  const timer = window.setInterval(onVisible, REFRESH_MS);
+  // Progress is recomputed by the ticker and when the tab becomes visible again, never per frame.
+  function onVisible(): void {
+    if (!document.hidden && timer !== undefined) refresh();
+  }
   document.addEventListener('visibilitychange', onVisible);
 
   return {
@@ -165,9 +168,9 @@ export function createPlaneController(
         progress: p.progress,
       })),
     destroy: () => {
-      window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       setListening(false);
+      setTicking(false);
       for (const plane of planes.values()) plane.marker.remove();
       planes.clear();
     },

@@ -27,11 +27,13 @@ const CONTROL_TRACE_OUT = resolve('artifacts/perf/globe-trace-control.json');
 const CPU_RATES = [4, 2] as const;
 const RUNS = 3;
 /**
- * Software-WebGL trace gate (CI): the MEDIAN of this branch's 3 runs must stay within +15 % of the median of
- * `main`'s 3 runs, measured in the same job with the same protocol. Median, not best-of-3: on a shared runner
- * identical `main` code gave 20.02 / 21.12 / 35.55 ms (run 47201052997), so the minimum compares two lucky draws.
- * Checked twice: on the part of the scenario that `main` also runs (flyTo, drag, selections) and on the whole
- * window including the J3c sheet phase.
+ * Trace gates, on the MEDIAN of 3 runs (best-of-3 compares lucky draws: identical `main` code gave
+ * 20.02 / 21.12 / 35.55 ms in run 47201052997), for the phase shared with `main` (flyTo, drag, selections)
+ * and for the whole window with the J3c sheet open:
+ * - blocking: absolute 33 ms budget (plan §6), in software WebGL (CI) and with `--gpu`;
+ * - informative only: +15 % vs the median of `main` measured in the same job. Not blocking in software WebGL:
+ *   `main` alone spread 10.51 / 13.93 / 15.29 ms (46 %) in run 47204018209, wider than the tolerance. It is
+ *   printed, never skipped. SwiftShader is not a GPU: the reliable judge is `npm run perf:globe -- --gpu`.
  */
 const TRACE_REGRESSION_RATIO = 1.15;
 /** Mark closing the part of the scenario shared with `main` (before the J3c sheet phase). */
@@ -531,13 +533,23 @@ async function main(): Promise<void> {
         const limit = +(base.medianMaxBlockingMs * TRACE_REGRESSION_RATIO).toFixed(2);
         const common = +median(lastRuns.map((r) => r.commonMaxBlockingMs)).toFixed(2);
         const whole = +median(lastRuns.map((r) => r.maxBlockingMs)).toFixed(2);
+        const verdict = common <= limit && whole <= limit ? 'within' : 'ABOVE';
         process.stdout.write(
-          `PERF gate trace (software WebGL, @${cpuRate}x, medians of ${RUNS}): main ${base.medianMaxBlockingMs}ms (runs ${base.runsMaxBlockingMs.join('/')}) -> limit ${limit}ms; branch shared phase ${common}ms (runs ${lastRuns.map((r) => r.commonMaxBlockingMs).join('/')}), with sheet ${whole}ms (runs ${lastRuns.map((r) => r.maxBlockingMs).join('/')}). Not a GPU figure: absolute ${MAX_BLOCKING_MS}ms budget via \`npm run perf:globe -- --gpu\`.\n`,
+          `PERF info vs main (NOT blocking, software WebGL is not a GPU measure, @${cpuRate}x): main median ${base.medianMaxBlockingMs}ms (runs ${base.runsMaxBlockingMs.join('/')}), +15 % = ${limit}ms; branch shared phase median ${common}ms (runs ${lastRuns.map((r) => r.commonMaxBlockingMs).join('/')}), with sheet ${whole}ms (runs ${lastRuns.map((r) => r.maxBlockingMs).join('/')}): ${verdict} +15 %.\n`,
         );
-        assert.ok(common <= limit, `Shared phase regressed vs main (median): ${common}ms > ${limit}ms`);
-        assert.ok(whole <= limit, `Scenario with sheet regressed vs main (median): ${whole}ms > ${limit}ms`);
+        process.stdout.write(
+          `PERF gate trace (blocking, software WebGL, medians of ${RUNS}): shared phase ${common}ms, with sheet ${whole}ms <= ${MAX_BLOCKING_MS}ms. GPU budget: \`npm run perf:globe -- --gpu\` (blocking, ${MAX_BLOCKING_MS}ms).\n`,
+        );
+        assert.ok(common <= MAX_BLOCKING_MS, `Shared phase median ${common}ms > ${MAX_BLOCKING_MS}ms`);
+        assert.ok(whole <= MAX_BLOCKING_MS, `Scenario with sheet median ${whole}ms > ${MAX_BLOCKING_MS}ms`);
       } else if (enforceTrace) {
-        process.stdout.write(`PERF gate trace: enforced, ${best.maxBlockingMs}ms <= ${MAX_BLOCKING_MS}ms\n`);
+        process.stdout.write(
+          `PERF gate trace: enforced, ${best.maxBlockingMs}ms (shared phase ${best.commonMaxBlockingMs}ms) <= ${MAX_BLOCKING_MS}ms\n`,
+        );
+        assert.ok(
+          best.commonMaxBlockingMs <= MAX_BLOCKING_MS,
+          `Shared phase task exceeded ${MAX_BLOCKING_MS}ms: ${best.commonMaxBlockingMs}ms`,
+        );
         assert.ok(
           best.maxBlockingMs <= MAX_BLOCKING_MS,
           `Renderer main-thread task exceeded ${MAX_BLOCKING_MS}ms with 200 arcs: ${best.maxBlockingMs}ms`,
