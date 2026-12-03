@@ -149,6 +149,18 @@ const SHOTS: readonly ShotCase[] = [
       await page.waitForTimeout(400);
     },
   },
+  {
+    name: 'globe-arcs',
+    outDir: J3_OUT_DIR,
+    viewport: { width: 390, height: 844 },
+    fullPage: false,
+    run: async (page, baseUrl) => {
+      await page.goto(`${baseUrl}/#/globe`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
+      await page.waitForSelector('canvas.maplibregl-canvas');
+      await page.waitForTimeout(500);
+    },
+  },
 ];
 
 async function checkOverflow(page: import('playwright').Page, width: number, label: string): Promise<void> {

@@ -124,3 +124,24 @@ jobs:
               if (audits[id]?.score !== 1) throw new Error(`PWA audit failed: ${id}`);
             }
           ' "$RUNNER_TEMP/lh.json"
+
+  e2e-perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run build
+      - run: npm run test:e2e
+      - run: npm run perf:globe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: globe-perf-trace
+          path: artifacts/perf/globe-trace.json
+          if-no-files-found: ignore

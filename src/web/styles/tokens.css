@@ -60,6 +60,10 @@
   --globe-ocean: #0e1319;
   --globe-ice: #232c38;
   --globe-boundary: #2c3644;
+  --globe-arc-upcoming: var(--accent);
+  --globe-arc-past: var(--text-muted);
+  --globe-arc-active: var(--accent);
+  --globe-arc-selected: var(--text-primary);
 }
 
 @media (prefers-color-scheme: light) {
@@ -87,6 +91,10 @@
     --globe-ocean: #dde2e0;
     --globe-ice: #f4f6f5;
     --globe-boundary: #c4c0b4;
+    --globe-arc-upcoming: var(--accent);
+    --globe-arc-past: var(--text-muted);
+    --globe-arc-active: var(--accent);
+    --globe-arc-selected: var(--text-primary);
   }
 }
 
@@ -114,6 +122,10 @@
   --globe-ocean: #dde2e0;
   --globe-ice: #f4f6f5;
   --globe-boundary: #c4c0b4;
+  --globe-arc-upcoming: var(--accent);
+  --globe-arc-past: var(--text-muted);
+  --globe-arc-active: var(--accent);
+  --globe-arc-selected: var(--text-primary);
 }
 
 :root[data-theme="dark"] {

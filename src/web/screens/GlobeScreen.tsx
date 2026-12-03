@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { FlightList } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
+import { getJson } from '../api.ts';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import type { GlobeController } from '../globe/map.ts';
 import { hasWebGLSupport } from '../globe/support.ts';
@@ -8,6 +10,8 @@ type GlobeStatus = 'loading' | 'ready' | 'no-webgl' | 'error';
 
 export function GlobeScreen() {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<GlobeController | null>(null);
+  const flightsRef = useRef<FlightList | null>(null);
   const [webgl] = useState<boolean>(() => {
     const ok = hasWebGLSupport();
     if (!ok) console.warn('[flaps:globe] WebGL unavailable; rendering fallback');
@@ -17,32 +21,53 @@ export function GlobeScreen() {
   const [offline, setOffline] = useState<boolean>(() => navigator.onLine === false);
   const [contextLost, setContextLost] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [flights, setFlights] = useState<FlightList | null>(null);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void getJson<FlightList>('/api/flights', ac.signal)
+      .then((data) => {
+        if (ac.signal.aborted) return;
+        flightsRef.current = data;
+        setFlights(data);
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [attempt]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!webgl || !container) return;
     let cancelled = false;
-    let controller: GlobeController | null = null;
     setStatus('loading');
     setContextLost(false);
 
     void import('../globe/map.ts')
       .then(({ mountGlobe }) => {
         if (cancelled) return;
-        controller = mountGlobe(container, {
+        const ctrl = mountGlobe(container, {
           onReady: () => !cancelled && setStatus('ready'),
           onBasemapUnavailable: (u) => !cancelled && setOffline(u),
           onContextLost: (lost) => !cancelled && setContextLost(lost),
           onNeedsRecreate: () => !cancelled && setAttempt((n) => n + 1),
         });
+        controllerRef.current = ctrl;
+        if (flightsRef.current) ctrl.setFlights(flightsRef.current);
       })
       .catch(() => !cancelled && setStatus('error'));
 
     return () => {
       cancelled = true;
-      controller?.destroy();
+      controllerRef.current?.destroy();
+      controllerRef.current = null;
     };
   }, [webgl, attempt]);
+
+  useEffect(() => {
+    if (flights && controllerRef.current) controllerRef.current.setFlights(flights);
+  }, [flights]);
+
+  const arcCount = flights ? [...flights.upcoming, ...flights.past].filter((f) => f.status !== 'cancelled').length : 0;
 
   return (
     <section
@@ -50,6 +75,7 @@ export function GlobeScreen() {
       aria-label={fr.globe.mapLabel}
       data-webgl={webgl ? '1' : '0'}
       data-globe-status={status}
+      data-globe-arcs={arcCount}
     >
       {webgl && <div ref={containerRef} class="globe-canvas" />}
       <header class="globe-header">

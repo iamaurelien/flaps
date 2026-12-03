@@ -21,6 +21,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "node test/e2e/flights.e2e.ts && node test/e2e/globe.e2e.ts",
+    "perf:globe": "node test/perf/globe.perf.ts",
     "airports:build": "node scripts/build-airports.ts",
     "shots": "node scripts/shots.ts",
     "check:privacy": "node scripts/check-privacy.ts",
