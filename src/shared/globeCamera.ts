@@ -21,8 +21,56 @@ export interface GlobeCameraTarget {
 
 export const GLOBE_MIN_ZOOM = 0.3;
 export const GLOBE_MAX_ZOOM = 6;
+/**
+ * Upper bound for initial overview zoom across screen sizes (~2.2 on 390×844 mobile, ~2.8 on
+ * 1280×800 desktop at the equator, adjusted by latitude via `computeOverviewMaxZoom`) so the
+ * globe always reads as a planet with a visible limb and atmosphere rather than a flat map.
+ */
+export const GLOBE_OVERVIEW_MAX_ZOOM = 2.8;
+/**
+ * Maximum globe pixel radius relative to the viewport's longest side in overview mode.
+ * 0.44 leaves ~120 px of limb/atmosphere clearance on 390×844 and ~190 px on 1280×800.
+ */
+const OVERVIEW_MAX_RADIUS_RATIO = 0.44;
+/** MapLibre's default vertical FOV is 2 * atan(1/3) ≈ 36.87°, so cameraToCenterDistance = 1.5 * height. */
+const MAPLIBRE_FOCAL_RATIO = 1.5;
+const MAX_VALID_LATITUDE = 85.051129;
+/** Minimum cos(angle) between overview center and active flight midpoint (~75°) to keep the active arc on the front hemisphere. */
+const ACTIVE_FRONT_COS_MIN = Math.cos((75 * Math.PI) / 180);
 const DEFAULT_CAMERA: GlobeCameraTarget = { center: [10, 28], zoom: 1.3 };
 const RAD = Math.PI / 180;
+
+export interface GlobeCameraOptions {
+  /** Cap zoom via `computeOverviewMaxZoom` so the curved planetary limb stays visible. */
+  overview?: boolean;
+}
+
+/**
+ * Projected screen radius (CSS px) of MapLibre's globe silhouette at pitch 0.
+ * Matches MapLibre's vertical perspective projection: rWorld = (512 * 2^z) / (2π cos φ),
+ * camera distance f = 1.5 * viewportHeight, rScreen = f * rWorld / sqrt(f^2 + 2 f rWorld).
+ */
+export function globeScreenRadiusPx(zoom: number, latDeg: number, viewportHeight: number): number {
+  const f = Math.max(1, viewportHeight) * MAPLIBRE_FOCAL_RATIO;
+  const clampedLat = Math.min(Math.abs(latDeg), MAX_VALID_LATITUDE);
+  const cosLat = Math.max(Math.cos(clampedLat * RAD), 0.08);
+  const rWorld = (512 * 2 ** zoom) / (2 * Math.PI * cosLat);
+  return (f * rWorld) / Math.sqrt(f * f + 2 * f * rWorld);
+}
+
+/**
+ * Maximum overview zoom for a viewport and center latitude so the planet's limb stays visible.
+ * Because MapLibre scales the globe radius by 1 / cos(lat), scaling by cos(lat) keeps the same
+ * apparent sphere size across latitudes (~1.75–2.19 on 390×844, ~2.35–2.79 on 1280×800).
+ */
+export function computeOverviewMaxZoom(viewport: CameraViewport, centerLat: number): number {
+  const maxDim = Math.max(1, viewport.width, viewport.height);
+  const maxRPx = maxDim * OVERVIEW_MAX_RADIUS_RATIO;
+  const clampedLat = Math.min(Math.abs(centerLat), MAX_VALID_LATITUDE);
+  const cosLat = Math.max(Math.cos(clampedLat * RAD), 0.1);
+  const rawCap = Math.log2((2 * Math.PI * maxRPx * cosLat) / 512);
+  return Math.max(GLOBE_MIN_ZOOM, Math.min(GLOBE_OVERVIEW_MAX_ZOOM, rawCap));
+}
 
 export function flightEndpoints(flight: Flight): [LonLat, LonLat] {
   const end = flight.divertedTo ?? flight.destination;
@@ -32,12 +80,44 @@ export function flightEndpoints(flight: Flight): [LonLat, LonLat] {
   ];
 }
 
+function sphericalMidpoint(a: LonLat, b: LonLat): LonLat {
+  const va = toUnitVec(a);
+  const vb = toUnitVec(b);
+  const mid: readonly [number, number, number] = [va[0] + vb[0], va[1] + vb[1], va[2] + vb[2]];
+  const mNorm = norm(mid);
+  return mNorm > 1e-6 ? fromUnitVec([mid[0] / mNorm, mid[1] / mNorm, mid[2] / mNorm]) : a;
+}
+
+function zoomForSpread(
+  centerVec: readonly [number, number, number],
+  centerLat: number,
+  vecs: readonly (readonly [number, number, number])[],
+  viewport: CameraViewport,
+  padding: CameraPadding,
+  maxZoom: number,
+): number {
+  let theta = 0;
+  for (const v of vecs) {
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot(centerVec, v))));
+    if (ang > theta) theta = ang;
+  }
+  const usableW = Math.max(1, viewport.width - padding.left - padding.right);
+  const usableH = Math.max(1, viewport.height - padding.top - padding.bottom);
+  const halfMin = Math.min(usableW, usableH) / 2;
+  const sinTheta = Math.sin(Math.min(Math.max(theta, 1e-4), Math.PI / 2));
+  const rPx = halfMin / sinTheta;
+  const cosLat = Math.max(Math.cos(centerLat * RAD), 0.1);
+  const rawZoom = Math.log2((2 * Math.PI * rPx * cosLat) / 512);
+  return Math.max(GLOBE_MIN_ZOOM, Math.min(maxZoom, rawZoom));
+}
+
 /** Computes spherical-centroid center and zoom for a set of points on a globe. */
 export function computeGlobeCamera(
   points: readonly LonLat[],
   viewport: CameraViewport,
   padding: CameraPadding,
   fallback?: LonLat,
+  options?: GlobeCameraOptions,
 ): GlobeCameraTarget {
   if (points.length === 0) return DEFAULT_CAMERA;
 
@@ -64,30 +144,30 @@ export function computeGlobeCamera(
     center = fromUnitVec(centerVec);
   }
 
-  let theta = 0;
-  for (const v of vecs) {
-    const ang = Math.acos(Math.max(-1, Math.min(1, dot(centerVec, v))));
-    if (ang > theta) theta = ang;
-  }
-
-  const usableW = Math.max(1, viewport.width - padding.left - padding.right);
-  const usableH = Math.max(1, viewport.height - padding.top - padding.bottom);
-  const halfMin = Math.min(usableW, usableH) / 2;
-  const sinTheta = Math.sin(Math.min(Math.max(theta, 1e-4), Math.PI / 2));
-  const rPx = halfMin / sinTheta;
-  const cosLat = Math.max(Math.cos(center[1] * RAD), 0.1);
-  const rawZoom = Math.log2((2 * Math.PI * rPx * cosLat) / 512);
-  const zoom = Math.max(GLOBE_MIN_ZOOM, Math.min(GLOBE_MAX_ZOOM, rawZoom));
+  const maxZoom = options?.overview ? computeOverviewMaxZoom(viewport, center[1]) : GLOBE_MAX_ZOOM;
+  const zoom = zoomForSpread(centerVec, center[1], vecs, viewport, padding, maxZoom);
 
   return { center, zoom };
 }
 
-/** Picks endpoints and fallback (active flight or latest flight) from a FlightList. */
+/**
+ * Picks overview center, zoom (capped by `computeOverviewMaxZoom`), endpoints and active flight
+ * endpoints from a FlightList.
+ *
+ * Overview framing rule:
+ * 1. Center on the spherical centroid of all non-cancelled flight endpoints (falling back to the
+ *    active or first flight midpoint when points are balanced around the sphere).
+ * 2. If an active flight exists and its midpoint would lie near or behind the limb (> 75° from
+ *    the centroid), re-center on the active flight's midpoint so the live arc stays front-and-center.
+ * 3. Cap overview zoom at `computeOverviewMaxZoom(viewport, centerLat)` so the planetary limb
+ *    stays readable; callers trust the spherical framing at the cap rather than zooming out past
+ *    the cap for non-active flights.
+ */
 export function cameraForFlightList(
   list: FlightList,
   viewport: CameraViewport,
   padding: CameraPadding,
-): { target: GlobeCameraTarget; points: LonLat[] } {
+): { target: GlobeCameraTarget; points: LonLat[]; activePoints: LonLat[]; maxZoom: number } {
   const all = [...list.upcoming, ...list.past].filter((f) => f.status !== 'cancelled');
   const points: LonLat[] = [];
   for (const f of all) {
@@ -95,15 +175,22 @@ export function cameraForFlightList(
     points.push(a, b);
   }
   const active = list.upcoming.find((f) => f.status === 'active');
+  const activePoints: LonLat[] = active ? [...flightEndpoints(active)] : [];
   const refFlight = active ?? list.upcoming[0] ?? list.past[0];
-  let fallback: LonLat | undefined;
-  if (refFlight) {
-    const [a, b] = flightEndpoints(refFlight);
-    const va = toUnitVec(a);
-    const vb = toUnitVec(b);
-    const mid: readonly [number, number, number] = [va[0] + vb[0], va[1] + vb[1], va[2] + vb[2]];
-    const mNorm = norm(mid);
-    fallback = mNorm > 1e-6 ? fromUnitVec([mid[0] / mNorm, mid[1] / mNorm, mid[2] / mNorm]) : a;
+  const fallback = refFlight ? sphericalMidpoint(...flightEndpoints(refFlight)) : undefined;
+
+  let target = computeGlobeCamera(points, viewport, padding, fallback, { overview: true });
+  if (active && fallback) {
+    const activeMidVec = toUnitVec(fallback);
+    if (dot(toUnitVec(target.center), activeMidVec) < ACTIVE_FRONT_COS_MIN) {
+      const maxZoom = computeOverviewMaxZoom(viewport, fallback[1]);
+      const activeVecs = activePoints.map(toUnitVec);
+      target = {
+        center: fallback,
+        zoom: zoomForSpread(activeMidVec, fallback[1], activeVecs, viewport, padding, maxZoom),
+      };
+    }
   }
-  return { target: computeGlobeCamera(points, viewport, padding, fallback), points };
+  const maxZoom = computeOverviewMaxZoom(viewport, target.center[1]);
+  return { target, points, activePoints, maxZoom };
 }
