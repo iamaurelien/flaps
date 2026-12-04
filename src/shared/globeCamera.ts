@@ -2,6 +2,8 @@ import type { Flight, FlightList } from './flights.ts';
 import type { LonLat } from './geodesic.ts';
 import { cross, dot, fromUnitVec, norm, toUnitVec } from './geodesic.ts';
 
+type Vec3 = readonly [number, number, number];
+
 export interface CameraViewport {
   width: number;
   height: number;
@@ -93,6 +95,35 @@ export function globeZoomForScreenRadius(radiusPx: number, latDeg: number, viewp
   return Math.log2((2 * Math.PI * rWorld * cosLat) / 512);
 }
 
+/** Camera state of MapLibre's globe at a given center and zoom (pitch 0, bearing 0), reusable across points. */
+interface GlobeFrame {
+  centerVec: Vec3;
+  east: Vec3;
+  north: Vec3;
+  f: number;
+  R: number;
+  silhouette: number;
+  /** cos of the angular radius of the visible cap: a point with centerVec · v below it is behind the limb. */
+  limbCos: number;
+}
+
+function globeFrame(centerVec: Vec3, zoom: number, centerLatDeg: number, viewportHeight: number): GlobeFrame {
+  const f = Math.max(1, viewportHeight) * MAPLIBRE_FOCAL_RATIO;
+  const R = globeWorldRadiusPx(zoom, centerLatDeg);
+  const east = cross([0, 0, 1], centerVec);
+  const eastNorm = norm(east);
+  const eastUnit: Vec3 = eastNorm > 1e-9 ? [east[0] / eastNorm, east[1] / eastNorm, east[2] / eastNorm] : [1, 0, 0];
+  return {
+    centerVec,
+    east: eastUnit,
+    north: cross(centerVec, eastUnit),
+    f,
+    R,
+    silhouette: (f * R) / Math.sqrt(f * f + 2 * f * R),
+    limbCos: R / (R + f),
+  };
+}
+
 /**
  * Screen offset (px, x right / y down) of a surface point from the projected camera center, for
  * MapLibre's globe at pitch 0 and bearing 0, plus the depth term needed for a visibility test.
@@ -105,19 +136,12 @@ export function projectGlobeOffset(
   centerLatDeg: number,
   viewportHeight: number,
 ): { x: number; y: number; visible: boolean; radial: number; silhouette: number } {
-  const f = Math.max(1, viewportHeight) * MAPLIBRE_FOCAL_RATIO;
-  const R = globeWorldRadiusPx(zoom, centerLatDeg);
-  const silhouette = (f * R) / Math.sqrt(f * f + 2 * f * R);
-  const east = cross([0, 0, 1], centerVec);
-  const eastNorm = norm(east);
-  const eastUnit: readonly [number, number, number] =
-    eastNorm > 1e-9 ? [east[0] / eastNorm, east[1] / eastNorm, east[2] / eastNorm] : [1, 0, 0];
-  const north = cross(centerVec, eastUnit);
+  const fr = globeFrame(centerVec, zoom, centerLatDeg, viewportHeight);
   const u = dot(centerVec, pointVec);
-  const depth = R + f - R * u;
-  const x = (f * R * dot(eastUnit, pointVec)) / depth;
-  const y = (-f * R * dot(north, pointVec)) / depth;
-  return { x, y, visible: u > R / (R + f), radial: Math.hypot(x, y), silhouette };
+  const depth = fr.R + fr.f - fr.R * u;
+  const x = (fr.f * fr.R * dot(fr.east, pointVec)) / depth;
+  const y = (-fr.f * fr.R * dot(fr.north, pointVec)) / depth;
+  return { x, y, visible: u > fr.limbCos, radial: Math.hypot(x, y), silhouette: fr.silhouette };
 }
 
 /**
@@ -174,33 +198,39 @@ function zoomForSpread(
 }
 
 /**
- * True at this zoom when every `required` point is framed (front side, off the limb, inside the padded
+ * True at this zoom when every `required` point (all points when `required` is null) is framed (front side, off the limb, inside the padded
  * frame) and every other point is either inside the padded frame or hidden behind the limb.
  */
 function overviewFits(
   zoom: number,
-  centerVec: readonly [number, number, number],
+  centerVec: Vec3,
   centerLat: number,
-  vecs: readonly (readonly [number, number, number])[],
-  required: readonly boolean[],
+  vecs: readonly Vec3[],
+  required: readonly boolean[] | null,
   viewport: CameraViewport,
   padding: CameraPadding,
+  checkClearance = true,
 ): boolean {
   const halfW = Math.max(1, viewport.width - padding.left - padding.right) / 2 - OVERVIEW_EDGE_MARGIN_PX;
   const halfH = Math.max(1, viewport.height - padding.top - padding.bottom) / 2 - OVERVIEW_EDGE_MARGIN_PX;
+  const fr = globeFrame(centerVec, zoom, centerLat, viewport.height);
+  const fR = fr.f * fr.R;
   for (let i = 0; i < vecs.length; i++) {
-    const p = projectGlobeOffset(centerVec, vecs[i] as Vec3, zoom, centerLat, viewport.height);
-    if (!p.visible) {
-      if (required[i]) return false;
+    const v = vecs[i] as Vec3;
+    const u = dot(centerVec, v);
+    const isRequired = required === null || required[i] === true;
+    if (!(u > fr.limbCos)) {
+      if (isRequired) return false;
       continue;
     }
-    if (required[i] && p.radial > p.silhouette * OVERVIEW_LIMB_CLEARANCE) return false;
-    if (Math.abs(p.x) > halfW || Math.abs(p.y) > halfH) return false;
+    const depth = fr.R + fr.f - fr.R * u;
+    const x = (fR * dot(fr.east, v)) / depth;
+    const y = (-fR * dot(fr.north, v)) / depth;
+    if (checkClearance && isRequired && Math.hypot(x, y) > fr.silhouette * OVERVIEW_LIMB_CLEARANCE) return false;
+    if (Math.abs(x) > halfW || Math.abs(y) > halfH) return false;
   }
   return true;
 }
-
-type Vec3 = readonly [number, number, number];
 
 /**
  * Approximate center of the smallest cap enclosing `vecs` (Bădoiu–Clarkson: step toward the farthest
@@ -228,7 +258,16 @@ function enclosingCapCenter(start: Vec3, vecs: readonly Vec3[]): Vec3 {
   return c;
 }
 
-/** Largest zoom in [lo, hi] where the points fit, scanning down from `hi` (the fit is not strictly monotone). */
+/**
+ * Largest zoom in [lo, hi] where the points fit, scanning down from `hi` (the fit is not strictly
+ * monotone: a non-required point can graze the limb at one zoom and be hidden at a higher one).
+ *
+ * Worst-case bound: for the required (front) points, being on the visible face and inside the padded
+ * frame are monotone (a higher zoom shrinks the visible cap and pushes points outward; the limb
+ * clearance is not monotone at very high zoom, so it is left out of this test). If they fail at `lo`
+ * they fit nowhere in [lo, hi], so the scan (steps × points) is replaced by one O(points) check. The scan itself only runs when a fit
+ * is at least possible, and callers raise `lo` to the smallest zoom that could still beat their best.
+ */
 function maxFittingZoom(
   lo: number,
   hi: number,
@@ -236,9 +275,12 @@ function maxFittingZoom(
   centerLat: number,
   vecs: readonly Vec3[],
   required: readonly boolean[],
+  requiredVecs: readonly Vec3[],
   viewport: CameraViewport,
   padding: CameraPadding,
 ): number | null {
+  if (hi < lo) return null;
+  if (!overviewFits(lo, centerVec, centerLat, requiredVecs, null, viewport, padding, false)) return null;
   for (let z = hi; z >= lo; z -= ZOOM_SCAN_STEP) {
     if (overviewFits(z, centerVec, centerLat, vecs, required, viewport, padding)) return z;
   }
@@ -259,7 +301,7 @@ function maxFittingZoom(
 function liftOverviewZoom(
   baseZoom: number,
   center: LonLat,
-  vecs: readonly Vec3[],
+  allVecs: readonly Vec3[],
   viewport: CameraViewport,
   padding: CameraPadding,
   maxZoom: number,
@@ -270,10 +312,24 @@ function liftOverviewZoom(
   // Clustered routes already framed closer than the target sphere keep their framing.
   if (globeScreenRadiusPx(baseZoom, center[1], viewport.height) >= targetRadius) return base;
   const centerVec = toUnitVec(center);
+  // Many flights share airports: the fit only depends on the distinct endpoints.
+  const seen = new Set<string>();
+  const vecs: Vec3[] = [];
+  for (const v of allVecs) {
+    const key = `${v[0]},${v[1]},${v[2]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    vecs.push(v);
+  }
   // Points already behind the limb at the base zoom stay hidden at any higher zoom (the visible cap
   // only shrinks), so they cannot be cropped by the lift. Every front point must remain framed.
-  const front = vecs.filter((v) => projectGlobeOffset(centerVec, v, baseZoom, center[1], viewport.height).visible);
+  const required = vecs.map((v) => projectGlobeOffset(centerVec, v, baseZoom, center[1], viewport.height).visible);
+  const front = vecs.filter((_, i) => required[i]);
   if (front.length === 0) return base;
+  let allFrontCount = 0;
+  for (const v of allVecs) {
+    if (projectGlobeOffset(centerVec, v, baseZoom, center[1], viewport.height).visible) allFrontCount++;
+  }
 
   const zoomCeiling = (lat: number): number =>
     Math.min(
@@ -282,7 +338,6 @@ function liftOverviewZoom(
       globeZoomForScreenRadius(targetRadius, lat, viewport.height),
     );
 
-  const required = vecs.map((v) => front.includes(v));
   let best = base;
   const keep = maxFittingZoom(
     baseZoom,
@@ -291,16 +346,20 @@ function liftOverviewZoom(
     center[1],
     vecs,
     required,
+    front,
     viewport,
     padding,
   );
   if (keep !== null && keep > best.zoom) best = { center, zoom: keep };
 
-  if (allowRecenter && front.length > 1) {
+  if (allowRecenter && allFrontCount > 1) {
     const cap = fromUnitVec(enclosingCapCenter(centerVec, front));
+    // The mean latitude weighs every endpoint (shared airports count once per flight), as the centroid does.
     let meanLat = 0;
-    for (const v of front) meanLat += fromUnitVec(v)[1];
-    meanLat /= front.length;
+    for (const v of allVecs) {
+      if (projectGlobeOffset(centerVec, v, baseZoom, center[1], viewport.height).visible) meanLat += fromUnitVec(v)[1];
+    }
+    meanLat /= allFrontCount;
     const maxLat = Math.min(RECENTER_MAX_LAT_DEG, Math.abs(meanLat));
     // Endpoints just past the enclosing cap's limb (e.g. a far-side airport) can graze it: also try a
     // few nearby centers and keep the one that allows the largest sphere.
@@ -308,22 +367,25 @@ function liftOverviewZoom(
       for (const dLon of RECENTER_OFFSETS_DEG) {
         const moved: LonLat = [cap[0] + dLon, Math.max(-maxLat, Math.min(maxLat, cap[1] + dLat))];
         const movedVec = toUnitVec(moved);
-        // Zoom is Mercator-scaled, so the same zoom is a bigger sphere at a higher latitude: search from the minimum.
-        const zoom = maxFittingZoom(
+        // A candidate only wins with a sphere more than 0.5 px larger than the best so far, so the scan
+        // never needs to go below that size (zoom is Mercator-scaled: convert the radius at this latitude).
+        const bestRadius = globeScreenRadiusPx(best.zoom, best.center[1], viewport.height);
+        const lo = Math.max(
           GLOBE_MIN_ZOOM,
+          globeZoomForScreenRadius(bestRadius + 0.5, moved[1], viewport.height) - 1e-6,
+        );
+        const zoom = maxFittingZoom(
+          lo,
           zoomCeiling(moved[1]),
           movedVec,
           moved[1],
           vecs,
           required,
+          front,
           viewport,
           padding,
         );
-        if (
-          zoom !== null &&
-          globeScreenRadiusPx(zoom, moved[1], viewport.height) >
-            globeScreenRadiusPx(best.zoom, best.center[1], viewport.height) + 0.5
-        ) {
+        if (zoom !== null && globeScreenRadiusPx(zoom, moved[1], viewport.height) > bestRadius + 0.5) {
           best = { center: moved, zoom };
         }
       }

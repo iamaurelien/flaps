@@ -322,4 +322,31 @@ describe('globeCamera', () => {
       zoom: 1.3,
     });
   });
+
+  it('keeps the overview lift under 30 ms for 400 endpoints, including the worst case where no zoom fits', () => {
+    // Worst case: endpoints all around the equator. Nothing fits the limb clearance, so every recenter
+    // candidate used to be scanned from its ceiling down to the minimum zoom (~200 ms before the bound).
+    const ring: LonLat[] = Array.from({ length: 400 }, (_, i) => [-180 + (360 * i) / 400, 0]);
+    // Many random endpoints in a mid-latitude band: the scan runs for real on a fit that exists.
+    let seed = 20260615;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const band: LonLat[] = Array.from({ length: 400 }, () => [-100 + rnd() * 140, 20 + rnd() * 40]);
+    const best = (points: LonLat[], vp: { width: number; height: number }): number => {
+      computeGlobeCamera(points, vp, PAD, undefined, { overview: true });
+      let min = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 5; i++) {
+        const t = performance.now();
+        computeGlobeCamera(points, vp, PAD, undefined, { overview: true });
+        min = Math.min(min, performance.now() - t);
+      }
+      return min;
+    };
+    for (const vp of [VP_MOBILE, VP_DESKTOP]) {
+      expect(best(ring, vp), `ring ${vp.width}x${vp.height}`).toBeLessThan(30);
+      expect(best(band, vp), `band ${vp.width}x${vp.height}`).toBeLessThan(30);
+    }
+  });
 });
