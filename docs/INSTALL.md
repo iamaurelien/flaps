@@ -10,9 +10,39 @@ Linux host with Docker and the Compose v2 plugin; all paths are relative to the 
 - A domain pointing at the host, served over **HTTPS** by a reverse proxy already running there
   (Caddy, nginx, ...). Passkeys need a secure context: `https://` is mandatory for anything other
   than `localhost`. Flaps does not terminate TLS itself; your proxy does.
-- The `sqlite3` command line on the host, for backups (optional, see [Backup](#5-backup)).
+- `curl` and `git` on the host (used by `deploy/deploy.sh`). `sqlite3` is optional for backups: without it,
+  `deploy/backup.sh` falls back to Node.js 24+ if present (see [Backup](#5-backup)).
 - No Docker? See [Run without Docker](#10-run-without-docker); the configuration, proxy and backup
   sections still apply.
+
+## 0. Prepare a fresh server (Debian 12+/Ubuntu 22.04+)
+
+Skip what your host already has. As a sudo-capable, non-root user:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git sqlite3 ufw
+# Docker Engine + Compose v2 from Docker's official apt repository
+sudo install -m 0755 -d /etc/apt/keyrings
+. /etc/os-release
+sudo curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo usermod -aG docker "$USER"   # log out and back in for the group to apply
+docker compose version
+```
+
+Firewall: only SSH and HTTPS are reachable from outside; port 8791 stays on loopback.
+
+```bash
+sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw enable
+```
+
+DNS: create an `A` (and `AAAA`) record for your domain pointing to the server before the proxy step,
+or the certificate request fails. Docker publishes ports around `ufw`; that is why `docker-compose.yml`
+binds `127.0.0.1` only.
 
 ## 1. Get the code
 
@@ -69,7 +99,11 @@ sudo chown 1000:1000 data   # skip if your own uid is 1000
 
 ## 3. Reverse proxy
 
-Pick one of the two usual layouts.
+Pick one of the two usual layouts. On a blank server with no proxy yet, the shortest path is Caddy
+(automatic Let's Encrypt certificate, needs ports 80 and 443 open and the DNS record in place):
+`sudo apt-get install -y caddy`, put the Caddy block of option A in `/etc/caddy/Caddyfile`, then
+`sudo systemctl reload caddy`. On a host that already runs a proxy, add a site to it instead and
+leave its other sites alone.
 
 ### Option A: port bound to loopback (proxy on the host, default compose file)
 
@@ -166,64 +200,85 @@ Open `https://flaps.example.com`, paste the token, pick a display name and creat
 The command refuses to run once an owner exists; a lost passkey means starting over with an empty
 database (or a backup), by design.
 
+### Optional: push notifications (VAPID)
+
+Takeoff and landing notifications need a VAPID keypair. Generate it in the running container and put the
+three values in `.env`; the keys are secrets, never commit them:
+
+```bash
+docker compose exec flaps node dist/server/cli.js generate-vapid   # prints the two keys
+# add to .env: FLAPS_VAPID_PUBLIC_KEY=... FLAPS_VAPID_PRIVATE_KEY=... FLAPS_VAPID_SUBJECT=https://flaps.example.com
+docker compose up -d   # recreates the container with the new environment
+```
+
+Then enable notifications in the app Settings (iPhone: install the PWA to the home screen first).
+
 ## 5. Backup
 
 Everything lives in `data/flaps.db` (SQLite, WAL mode). Never copy a live WAL database with `cp`:
-the latest pages may still sit in `flaps.db-wal`. Use the SQLite backup API instead, either from
-the host:
+the latest pages may still sit in `flaps.db-wal`. `deploy/backup.sh` uses the SQLite backup API
+(`sqlite3 .backup`, or Node's `node:sqlite` when `sqlite3` is missing), checks the snapshot with
+`PRAGMA integrity_check`, writes one self-contained file and rotates old ones:
 
 ```bash
-mkdir -p backups
-sqlite3 data/flaps.db ".backup backups/flaps-$(date +%F).db"
+deploy/backup.sh            # -> backups/flaps-YYYYMMDDTHHMMSSZ.db
+deploy/backup.sh list
 ```
 
-or, without `sqlite3` on the host, from the container (Node's built-in `node:sqlite`):
+| Variable | Default | Role |
+|---|---|---|
+| `FLAPS_DATA_DIR` | `./data` (also read from `.env`) | Directory holding `flaps.db` |
+| `BACKUP_DIR` | `./backups` | Where snapshots go |
+| `BACKUP_KEEP` | `14` | Newest snapshots kept |
+
+Relative paths are relative to the clone directory. Daily run from a user crontab (`crontab -e`):
+
+```
+17 3 * * * "$HOME/flaps/deploy/backup.sh" >>"$HOME/flaps/backups/backup.log" 2>&1
+```
+
+`deploy/deploy.sh` takes a snapshot by itself before every update. Copy `backups/` off the host
+regularly (`rsync`, `rclone`...): a backup on the same disk is not a backup. Snapshots contain your
+flights and the passkey; keep them private (the script creates them with mode `600`).
+
+### Restore
 
 ```bash
-docker compose exec flaps node -e "const { DatabaseSync, backup } = require('node:sqlite'); (async () => { const db = new DatabaseSync('/app/data/flaps.db'); await backup(db, '/app/data/backup.db'); db.close(); })()"
-docker compose cp flaps:/app/data/backup.db "backups/flaps-$(date +%F).db"
+deploy/backup.sh restore backups/flaps-20260101T031700Z.db
 ```
 
-Daily backup from a user crontab (`crontab -e`), keeping 30 days:
-
-```
-17 3 * * * cd "$HOME/flaps" && mkdir -p backups && sqlite3 data/flaps.db ".backup backups/flaps-$(date +\%F).db" && find backups -name 'flaps-*.db' -mtime +30 -delete
-```
-
-Copy the `backups/` directory off the host regularly: a backup on the same disk is not a backup.
+The script refuses a snapshot that fails the integrity check, stops the container if it runs, moves the
+current database to `data/flaps.db.before-restore-<timestamp>` (nothing is deleted), removes stale WAL
+files, copies the snapshot with the owner of the replaced file, and starts the container again. Check
+with `curl -f http://127.0.0.1:8791/healthz`, then log in. On a new server, install and start Flaps
+(sections 0 to 4), then restore: the passkey comes with the database, no `approve-setup` is needed.
 
 ## 6. Update
 
 ```bash
 cd ~/flaps
-git pull
-docker tag "$(docker compose config --images)" flaps:previous   # keep the running image for rollback
-docker compose build
-docker compose up -d
-curl -f https://flaps.example.com/healthz && docker compose ps
+deploy/deploy.sh
 ```
 
-`docker compose ps` reports `healthy` about 30 seconds after the start (health check interval).
+On `main` with a clean tree, the script runs `git pull --ff-only`, takes a backup, builds, tags the
+image that was running as `<image>:previous` (only when the build produced a different image, so re-running
+is harmless), runs `docker compose up -d` and polls `/healthz` on `127.0.0.1:$PORT` for up to
+`HEALTH_TIMEOUT` seconds (default 60). It exits non-zero, prints the last container logs and names the
+rollback command on any failure; a failed build leaves the running container untouched.
+Options: `--no-pull` (deploy the current checkout), `--no-backup`. `deploy/deploy.sh status` shows image ids,
+container state and `/healthz`.
 
 ## 7. Rollback
 
-Tag the previous image back as current and recreate the container:
-
 ```bash
-cd ~/flaps
-docker tag flaps:previous "$(docker compose config --images)"
-docker compose up -d --no-build --force-recreate
+deploy/deploy.sh rollback
 ```
 
-If the failed update changed the database schema, also restore a backup taken before it, with the app
-stopped, and keep the file owned by uid 1000:
-
-```bash
-docker compose stop flaps
-mv data/flaps.db data/flaps.db.broken && rm -f data/flaps.db-wal data/flaps.db-shm
-cp backups/flaps-YYYY-MM-DD.db data/flaps.db
-docker compose start flaps
-```
+It re-tags `<image>:previous` as the current image, recreates the container without building, waits for
+`/healthz` and prints the elapsed time. The image keeps the code of the previous version; the git checkout
+stays on the newer commit until the next `deploy/deploy.sh`, which rebuilds from it. Only one level of
+history is kept. The database is not touched: if the failed version changed the schema (migrations are
+forward-only), also run `deploy/backup.sh restore <snapshot taken before the update>`.
 
 ## 8. Troubleshooting
 
@@ -241,6 +296,12 @@ docker compose start flaps
   `http://localhost`), and `RP_ID` must be its hostname or a parent domain.
 - Every login returns `403 forbidden_origin`: the `Origin` header sent by the browser differs from
   `ORIGIN` (scheme, host or port).
+- `deploy.sh` says `not main`: it only pulls from `main`; use `--no-pull` to deploy the current checkout.
+- `deploy.sh` says `permission denied` on the Docker socket: your user is not in the `docker` group
+  (or you did not log in again after `usermod`).
+- `no healthy answer`: read the logs it prints (`docker compose logs flaps`); usual causes are a
+  `Configuration error:` (see above) or `data/` not writable by uid 1000. Then `deploy/deploy.sh rollback`.
+- `backup.sh` says `need sqlite3 or Node.js 24+`: `sudo apt-get install sqlite3`.
 - `502` from the proxy: the container is not on the shared network (option B) or the port is not
   published (option A); check `curl -f http://127.0.0.1:8791/healthz` from the host.
 
@@ -280,3 +341,28 @@ npm run approve-setup       # node --env-file-if-exists=.env src/server/cli.ts a
 
 Nothing restarts the process after a crash or a host reboot in this mode: for a long-lived
 installation, prefer Docker.
+
+## 11. Measuring install and rollback time
+
+Acceptance targets: installation from a blank server in 15 minutes or less, rollback under 2 minutes.
+Procedure, on a new VM or VPS (a throwaway cloud VM or a local Debian/Ubuntu VM both work):
+
+1. Start with a fresh image, SSH access, and a domain already pointing at it. Note the Docker, proxy
+   and Flaps versions. Open a shell and run `date +%s` (that is `T0`).
+2. Follow sections 0 to 4 verbatim, including the proxy and the passkey enrollment.
+3. Stop the clock when `https://<domain>/healthz` answers over HTTPS and the passkey login works:
+   `date +%s` minus `T0` is the install time. Record the split between section 0 (packages), the
+   build (`time docker compose build`) and the rest.
+4. Make a second commit available (or `git commit --allow-empty` in a fork), run `deploy/deploy.sh`,
+   then `deploy/deploy.sh rollback`. The script prints `rollback OK in <n>s`; for an outside check use
+   `time deploy/deploy.sh rollback`, run three times, and keep the worst value.
+
+| Measure | Target | Result |
+|---|---|---|
+| Install from blank server (steps 0 to 4) | ≤ 15 min | not measured yet |
+| Of which `docker compose build` | | not measured yet |
+| `deploy/deploy.sh rollback` | < 2 min | not measured yet |
+
+The automated test (`npm test`, `test/deploy.test.ts`) exercises the scripts against a stub Docker, a
+temporary directory and a real SQLite file, so it proves logic and not timing. The table above is
+filled from a real server only.
