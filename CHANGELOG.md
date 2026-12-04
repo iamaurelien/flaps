@@ -1,5 +1,14 @@
 # Changelog
 
+## [Non publié] — Refonte du Passeport (branche `passport-document`)
+
+- **Document de voyage** : l'onglet Passeport s'ouvre sur une **couverture** (emblème globe + avion, titre, nom du propriétaire) qui pivote en 3D (~640 ms) pour révéler la **page d'identité** ; état mémorisé, bouton « Refermer », focus géré, fondu simple sous `prefers-reduced-motion`.
+- **Page intérieure** : papier de sécurité généré par le code (guilloche turquoise/or/violet, rosette, micro-texte, trame de points, moins de 40 nœuds), bloc identité (type P, domicile, numéro décoratif déterministe, date d'émission = premier vol de l'année), statistiques en grande typographie (vols, distance, temps de vol, aéroports, pays, compagnies), bande de drapeaux, **MRZ décorative** (non scannable, aucun vrai numéro), export iCal et partage intégrés.
+- **Carte annuelle lisible** : silhouette des continents Natural Earth 110 m (domaine public, 4,6 Ko gzip, `docs/LAND.md`), arcs en dégradé avec halo, étiquettes IATA sans chevauchement.
+- **Image de partage** : poster portrait 1176 × 1320 (mêmes continents, arcs, guilloche, drapeaux, statistiques, nom et MRZ).
+- **Correctif** : les flèches de navigation d'année étaient inversées. Les statistiques sont maintenant celles de l'année affichée.
+- Écran chargé à la demande : JS initial 41,31 → 39,30 Ko gzip. FR/ES complets, e2e Passeport étendu, ADR 0010.
+
 ## [0.1.0] — prêt pour tag (à poser après merge J9 et passe iPhone)
 
 Première version fonctionnelle auto-hébergée de **Flaps** (jalons J0 à J9) :
