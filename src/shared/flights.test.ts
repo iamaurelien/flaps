@@ -94,7 +94,7 @@ describe('toDayOffset', () => {
 });
 
 describe('totalFlights', () => {
-  it('compte les vols passés et à venir, pas seulement les vols à venir', () => {
+  it('counts past and upcoming flights, not only upcoming ones', () => {
     const past = (id: string) =>
       flight({ id, status: 'landed', scheduledDeparture: at(-600), scheduledArrival: at(-120) });
     const list = partitionFlights(
@@ -105,7 +105,7 @@ describe('totalFlights', () => {
     expect(totalFlights(list)).toBe(5);
   });
 
-  it('vaut 0 pour un carnet vide et compte un vol passé seul', () => {
+  it('is 0 for an empty logbook and counts a lone past flight', () => {
     expect(totalFlights({ upcoming: [], past: [] })).toBe(0);
     expect(totalFlights({ upcoming: [], past: [flight({ id: 'p', status: 'landed' })] })).toBe(1);
   });
