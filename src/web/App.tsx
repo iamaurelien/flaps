@@ -12,8 +12,9 @@ import { registerServiceWorker, type SwUpdateHandle } from '../sw/register.ts';
 import { getJson, postJson } from './api.ts';
 import { TabBar } from './components/TabBar.tsx';
 import { navigate, useRoute } from './router.ts';
-import { AddFlightScreen } from './screens/AddFlightScreen.tsx';
+import { type AddFlightPrefill, AddFlightScreen } from './screens/AddFlightScreen.tsx';
 import { AuthScreen } from './screens/AuthScreen.tsx';
+import { BoardingPassScreen } from './screens/BoardingPassScreen.tsx';
 import { type AddedFlightNotice, FlightsScreen } from './screens/FlightsScreen.tsx';
 import { GlobeScreen } from './screens/GlobeScreen.tsx';
 import { PlaceholderScreen } from './screens/PlaceholderScreen.tsx';
@@ -29,10 +30,16 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [swUpdate, setSwUpdate] = useState<SwUpdateHandle | null>(null);
   const [addedNotice, setAddedNotice] = useState<AddedFlightNotice | null>(null);
+  const [prefill, setPrefill] = useState<AddFlightPrefill | null>(null);
 
   useEffect(() => {
     registerServiceWorker((handle) => setSwUpdate(handle));
   }, []);
+
+  // A boarding-pass prefill is a one-shot hand-off: it is dropped as soon as the add screen is left.
+  useEffect(() => {
+    if (route !== 'flights-new') setPrefill(null);
+  }, [route]);
 
   async function refresh(): Promise<void> {
     setError(null);
@@ -109,6 +116,11 @@ export function App() {
     navigate('flights');
   }
 
+  function handleBoardingPassParsed(next: AddFlightPrefill): void {
+    setPrefill(next);
+    navigate('flights-new');
+  }
+
   if (!status) {
     return (
       <main id="main-content" class="app-shell" aria-busy="true">
@@ -158,7 +170,8 @@ export function App() {
           </p>
         )}
         {route === 'flights' && <FlightsScreen addedNotice={addedNotice} onClearNotice={() => setAddedNotice(null)} />}
-        {route === 'flights-new' && <AddFlightScreen onFlightAdded={handleFlightAdded} />}
+        {route === 'flights-new' && <AddFlightScreen prefill={prefill} onFlightAdded={handleFlightAdded} />}
+        {route === 'flights-bcbp' && <BoardingPassScreen onParsed={handleBoardingPassParsed} />}
         {route === 'globe' && <GlobeScreen />}
         {route === 'passport' && (
           <PlaceholderScreen

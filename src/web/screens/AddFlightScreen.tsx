@@ -5,7 +5,7 @@ import { fr } from '../../shared/i18n/fr.ts';
 import { inferArrival, zonedToUtc } from '../../shared/time.ts';
 import { isFlightDate, isIata, isTime, parseFlightNumber } from '../../shared/validate.ts';
 import { ApiError, getJson, postJson } from '../api.ts';
-import { BackIcon, SearchIcon } from '../components/Icons.tsx';
+import { BackIcon, ScanIcon, SearchIcon } from '../components/Icons.tsx';
 import {
   formatDayOffsetBadge,
   formatDistanceKm,
@@ -25,6 +25,7 @@ export interface AddFlightPrefill {
 }
 
 export interface AddFlightScreenProps {
+  prefill: AddFlightPrefill | null;
   onFlightAdded: (flight: Flight) => void;
 }
 
@@ -160,12 +161,12 @@ function shiftIsoDate(isoDate: string, days: number): string {
   return new Date(ms + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-export function AddFlightScreen({ onFlightAdded }: AddFlightScreenProps) {
-  const [flightNumber, setFlightNumber] = useState('');
-  const [date, setDate] = useState(defaultDate);
-  const [originInput, setOriginInput] = useState('');
+export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps) {
+  const [flightNumber, setFlightNumber] = useState(prefill?.flightNumber ?? '');
+  const [date, setDate] = useState(prefill?.date ?? defaultDate());
+  const [originInput, setOriginInput] = useState(prefill?.origin ?? '');
   const [originRef, setOriginRef] = useState<AirportRef | null>(null);
-  const [destInput, setDestInput] = useState('');
+  const [destInput, setDestInput] = useState(prefill?.destination ?? '');
   const [destRef, setDestRef] = useState<AirportRef | null>(null);
   const [depTime, setDepTime] = useState('');
   const [arrTime, setArrTime] = useState('');
@@ -410,6 +411,17 @@ export function AddFlightScreen({ onFlightAdded }: AddFlightScreenProps) {
               {lookupStatus.text}
             </p>
           )}
+
+          {prefill && (
+            <p class="lookup-status lookup-status--ok" aria-live="polite">
+              {prefill.detail}
+            </p>
+          )}
+
+          <a href={routeHref('flights-bcbp')} class="btn btn--secondary">
+            <ScanIcon />
+            <span>{fr.addFlight.importButton}</span>
+          </a>
         </section>
 
         <section class="sheet">
