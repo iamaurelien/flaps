@@ -40,7 +40,7 @@ describe('network allowlist', () => {
   it('refuses any host outside the list without calling fetch', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    for (const url of ['https://example.com/', 'http://127.0.0.1:8791/', 'https://api.adsb.lol/v2/callsign/AF1234']) {
+    for (const url of ['https://example.com/', 'http://127.0.0.1:8791/', 'https://adsb.lol/v2/callsign/AFR1234']) {
       await expect(safeFetch(url)).rejects.toBeInstanceOf(NetworkAllowlistError);
     }
     expect(fetchMock).not.toHaveBeenCalled();

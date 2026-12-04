@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AirportRef, RouteLookup } from '../../shared/flights.ts';
 import type { AirportIndex } from '../airports.ts';
 import { safeFetch } from '../net/allowlist.ts';
+import { readBoundedJson } from '../net/json.ts';
 import { APP_VERSION } from '../version.ts';
 import { DEFAULT_DAILY_QUOTA, RequestQuota } from './quota.ts';
 import type { FlightLookup, LookupResult } from './types.ts';
@@ -15,6 +16,7 @@ export const MAX_ADSBDB_RESPONSE_BYTES = 64 * 1024;
 const MAX_AIRLINE_NAME_LEN = 80;
 const MAX_AIRPORT_CODE_LEN = 4;
 const AIRLINE_IATA_RE = /^[A-Z0-9]{2,3}$/;
+const CALLSIGN_RE = /^[A-Z0-9]{3,8}$/;
 
 interface CacheRow {
   status: number;
@@ -67,50 +69,15 @@ function parseAdsbdbBody(raw: unknown, flightNumber: string, airports: AirportIn
   const origin = resolveAirport(route.origin, airports);
   const destination = resolveAirport(route.destination, airports);
   if (!origin && !destination) return null;
+  const callsign = asCode(route.callsign_icao ?? route.callsign, 8);
   return {
     flightNumber,
     airline: { iata: airlineIata, name: airlineName },
     origin,
     destination,
+    ...(callsign && CALLSIGN_RE.test(callsign) ? { callsign } : {}),
     source: 'adsbdb',
   };
-}
-
-async function readBoundedJson(res: Response, maxBytes: number): Promise<unknown> {
-  const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await res.body?.cancel();
-    throw new Error('response_too_large');
-  }
-  if (!res.body) {
-    const text = await res.text();
-    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('response_too_large');
-    return JSON.parse(text) as unknown;
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        throw new Error('response_too_large');
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return JSON.parse(new TextDecoder().decode(merged)) as unknown;
 }
 
 /** Server-only route suggestion via api.adsbdb.com, with SQLite cache and daily UTC quota. */
@@ -132,7 +99,8 @@ export class AdsbdbLookup implements FlightLookup {
   }
 
   #cacheKey(flightNumber: string): string {
-    return `${SOURCE}:${flightNumber}`;
+    // v2: the cached route now carries the ICAO callsign (J4); v1 rows simply expire.
+    return `${SOURCE}:v2:${flightNumber}`;
   }
 
   #readCache(flightNumber: string): CacheRow | null {

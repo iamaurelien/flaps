@@ -9,6 +9,8 @@ const ADSBDB_AF1234 = {
   response: {
     flightroute: {
       callsign: 'AFR1234',
+      callsign_icao: 'AFR1234',
+      callsign_iata: 'AF1234',
       airline: { iata: 'AF', name: 'Air France' },
       origin: { iata_code: 'CDG', icao_code: 'LFPG' },
       destination: { iata_code: 'JFK', icao_code: 'KJFK' },
@@ -39,6 +41,7 @@ describe('AdsbdbLookup', () => {
     expect(first.route.destination?.iata).toBe('JFK');
     expect(first.route.airline).toEqual({ iata: 'AF', name: 'Air France' });
     expect(first.route.source).toBe('adsbdb');
+    expect(first.route.callsign).toBe('AFR1234');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [calledUrl, calledInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];

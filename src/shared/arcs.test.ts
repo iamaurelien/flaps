@@ -24,6 +24,7 @@ function makeFlight(overrides: Partial<Flight> & { id: string }): Flight {
     source: 'fake',
     distanceKm: 5834,
     arrivalDayOffset: 0,
+    live: null,
     ...overrides,
   };
 }

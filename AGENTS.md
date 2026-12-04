@@ -68,5 +68,5 @@ Inspiré de Flighty, aucun code ni asset copié. Budget d'exploitation : 0 $/moi
 
 ## Revue et PR
 - Auteur ≠ relecteur : toute PR est relue par un relecteur distinct de l'auteur.
-- Titre : `J<n>: <objet>`. Corps : critères cochés, risques. Une PR ≤ 800 lignes utiles hors lockfile et fixtures.
+- Titre : `J<n>: <objet>`. Corps : critères cochés, risques. Une PR ≤ 800 lignes utiles hors tests, lockfile et fixtures (docs comprises).
 - Un ADR court (≤ 15 lignes) dans `docs/adr/` pour chaque décision d'architecture ou de dépendance majeure.

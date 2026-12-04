@@ -19,6 +19,17 @@ export interface AirlineRef {
   name: string | null;
 }
 
+/** Last position reported by the active provider (ADS-B). Shown as live only while fresh (`isLiveFresh`). */
+export interface LivePosition {
+  lat: number;
+  lon: number;
+  altitudeFt: number;
+  groundSpeedKt: number;
+  headingDeg: number;
+  /** ISO 8601 instant of the observation. */
+  observedAt: string;
+}
+
 export interface Flight {
   id: string;
   tripId: string | null;
@@ -37,6 +48,7 @@ export interface Flight {
   source: 'manual' | 'fake' | 'adsbdb';
   distanceKm: number;
   arrivalDayOffset: DayOffset;
+  live: LivePosition | null;
 }
 
 export interface FlightInput {
@@ -60,6 +72,8 @@ export interface RouteLookup {
   airline: AirlineRef;
   origin: AirportRef | null;
   destination: AirportRef | null;
+  /** ICAO callsign of the flight (e.g. AFR1234), used to find the aircraft in the ADS-B feed. */
+  callsign?: string;
   source: 'fake' | 'adsbdb';
 }
 
