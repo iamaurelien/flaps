@@ -1,0 +1,756 @@
+/* Passeport : un document qu'on ouvre. Couverture 3D, page « papier de sécurité », carte, drapeaux, MRZ.
+   Le passeport est un objet : il garde sa palette nuit dans les deux thèmes (contrastes AA vérifiés par test/a11y-tokens.test.ts).
+   Animation : transform et opacity seulement ; aucun style inline (CSP). */
+
+.pp-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.pp {
+  --pp-paper: #0d1620;
+  --pp-paper-2: #111d29;
+  --pp-leather: #0f1e2a;
+  --pp-ink: #edf1f5;
+  --pp-ink-2: #b4bfcc;
+  --pp-ink-3: #93a2b4;
+  --pp-gold: #d9b866;
+  --pp-gold-dim: #a98a46;
+  --pp-teal: #34c0d2;
+  --pp-violet: #9a8cf0;
+  --pp-ocean: #08131c;
+  --pp-land: #243a4e;
+  --pp-coast: #6f8ca6;
+  --pp-arc-a: #34c0d2;
+  --pp-arc-b: #9bebf4;
+  --pp-band: rgb(255 255 255 / 0.05);
+  --pp-line: rgb(217 184 102 / 0.28);
+  --pp-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --pp-dur: 640ms;
+  color: var(--pp-ink);
+}
+
+/* ── Livre : couverture (3D) au-dessus de la page ─────────────────────────── */
+.pp-book {
+  position: relative;
+  perspective: 1600px;
+  width: 100%;
+}
+.pp-book:not(.is-open) {
+  aspect-ratio: 1 / 1.4;
+}
+
+.pp-page {
+  position: relative;
+  overflow: hidden;
+  background: var(--pp-paper);
+  border: 1px solid var(--pp-line);
+  border-radius: 14px;
+  container-type: inline-size;
+  isolation: isolate;
+  color: var(--pp-ink);
+}
+.pp-book:not(.is-open) .pp-page {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+  opacity: 0;
+}
+.pp-book.is-open .pp-page {
+  opacity: 1;
+  transition: opacity 420ms var(--ease-out) 140ms;
+}
+
+.pp-cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1 / 1.4;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition:
+    transform var(--pp-dur) var(--pp-ease),
+    visibility 0s;
+  will-change: transform;
+}
+.pp-book.is-open .pp-cover {
+  transform: rotateY(-168deg);
+  visibility: hidden;
+  transition:
+    transform var(--pp-dur) var(--pp-ease),
+    visibility 0s linear var(--pp-dur);
+}
+
+.pp-cover-front,
+.pp-cover-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.pp-cover-back {
+  transform: rotateY(180deg);
+  background: var(--pp-paper-2);
+  border: 1px solid var(--pp-line);
+}
+
+.pp-cover-front {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--pp-leather);
+  color: var(--pp-gold);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  box-shadow:
+    0 20px 40px rgb(0 0 0 / 0.42),
+    0 2px 6px rgb(0 0 0 / 0.5),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04);
+  touch-action: manipulation;
+  transition: transform var(--dur-press) var(--ease-out);
+}
+.pp-cover-front:active {
+  transform: scale(0.985);
+}
+.pp-cover-front:focus-visible {
+  outline: 2px solid var(--pp-teal);
+  outline-offset: 3px;
+}
+
+.pp-cover-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pp-leather {
+  fill: var(--pp-leather);
+}
+.pp-grain {
+  fill: none;
+  stroke: var(--pp-ink);
+  stroke-width: 0.5;
+  opacity: 0.045;
+}
+.pp-frame {
+  fill: none;
+  stroke: var(--pp-gold);
+  stroke-width: 1.6;
+}
+.pp-frame--thin {
+  stroke-width: 0.7;
+  opacity: 0.7;
+}
+
+.pp-cover-content {
+  position: absolute;
+  inset: 12% 10% 18%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.pp-cover-tag {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.22em;
+  color: var(--pp-gold);
+  text-transform: uppercase;
+}
+.pp-cover-emblem {
+  width: min(46%, 168px);
+  height: auto;
+}
+.pp-cover-title {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: clamp(1.25rem, 8.4cqw, 1.9rem);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: var(--pp-gold);
+}
+.pp-cover-title-alt {
+  margin-top: calc(-1 * var(--space-2));
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  color: var(--pp-gold-dim);
+}
+.pp-cover-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-base);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pp-ink);
+}
+.pp-cover-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  letter-spacing: 0.06em;
+  color: var(--pp-ink-2);
+}
+.pp-cover-hint svg {
+  flex: none;
+}
+.pp-book {
+  container-type: inline-size;
+}
+
+/* Ombre portée qui glisse sur la page pendant l'ouverture : un voile qui se replie vers la reliure. */
+.pp-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1 / 1.4;
+  max-height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: left center;
+  background: linear-gradient(to right, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55));
+  border-radius: 14px;
+}
+.pp-book.is-opening .pp-shade {
+  animation: pp-shade var(--pp-dur) var(--pp-ease) both;
+}
+@keyframes pp-shade {
+  0% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+  35% {
+    opacity: 0.6;
+    transform: scaleX(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(0.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-cover {
+    transition: opacity var(--dur-press) linear;
+    will-change: auto;
+  }
+  .pp-book.is-open .pp-cover {
+    transform: none;
+    opacity: 0;
+    transition:
+      opacity var(--dur-press) linear,
+      visibility 0s linear var(--dur-press);
+  }
+  .pp-book.is-open .pp-page {
+    transition: opacity var(--dur-press) linear;
+  }
+  .pp-shade {
+    display: none;
+  }
+}
+
+/* ── Page intérieure ─────────────────────────────────────────────────────── */
+.pp-decor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--pp-paper-2);
+}
+.pp-g {
+  fill: none;
+}
+.pp-g--teal {
+  stroke: var(--pp-teal);
+}
+.pp-g--gold {
+  stroke: var(--pp-gold);
+}
+.pp-g--violet {
+  stroke: var(--pp-violet);
+}
+.pp-dot {
+  fill: var(--pp-ink);
+  opacity: 0.1;
+}
+.pp-micro {
+  font-family: var(--font-mono);
+  fill: var(--pp-gold);
+  opacity: 0.55;
+}
+.pp-rosette {
+  position: absolute;
+  top: -70px;
+  right: -70px;
+  width: 190px;
+  height: 190px;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.4;
+}
+.pp-rosette .pp-g {
+  stroke-width: 0.35;
+}
+
+.pp-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4) var(--space-4);
+}
+
+.pp-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "seal sub flap"
+    "title title title";
+  align-items: center;
+  gap: var(--space-3);
+}
+.pp-head > .pp-seal {
+  grid-area: seal;
+}
+.pp-head > .sf {
+  grid-area: flap;
+}
+.pp-head-text {
+  display: contents;
+}
+.pp-head .pp-subtitle {
+  grid-area: sub;
+}
+.pp-head .pp-doc-title {
+  grid-area: title;
+}
+.pp-seal {
+  width: 44px;
+  height: 44px;
+}
+.pp-emblem {
+  display: block;
+}
+.pp-emblem-lines {
+  fill: none;
+  stroke: var(--pp-gold);
+  stroke-width: 2;
+}
+.pp-emblem-lines ellipse,
+.pp-emblem-lines path {
+  stroke-width: 1.4;
+}
+.pp-emblem-orbit {
+  fill: none;
+  stroke: var(--pp-gold);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 4;
+}
+.pp-emblem-plane {
+  fill: var(--pp-gold);
+  stroke: var(--pp-leather);
+  stroke-width: 0.5;
+  paint-order: stroke;
+}
+.pp-page .pp-emblem-plane {
+  stroke: var(--pp-paper);
+}
+.pp-doc-title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: clamp(0.7rem, 3.6cqw, 0.95rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+  color: var(--pp-ink);
+  outline: none;
+}
+.pp-doc-title:focus-visible {
+  outline: 2px solid var(--pp-teal);
+  outline-offset: 3px;
+}
+.pp-sep {
+  color: var(--pp-gold);
+}
+.pp-subtitle {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pp-ink-3);
+}
+
+.pp-label {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pp-ink-3);
+}
+.pp-muted {
+  color: var(--pp-ink-3);
+}
+.pp-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.pp-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--pp-ink-2);
+}
+.pp-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* identité */
+.pp-identity {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--pp-line);
+}
+.pp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pp-field--wide {
+  grid-column: 1 / -1;
+}
+.pp-field-value {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  color: var(--pp-ink);
+  overflow-wrap: anywhere;
+}
+.pp-name {
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* année */
+.pp-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.pp-year-value {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--pp-gold);
+}
+.pp-year-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--pp-line);
+  border-radius: var(--radius-control);
+  background: rgb(255 255 255 / 0.03);
+  color: var(--pp-ink);
+  font: inherit;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-press) var(--ease-out);
+}
+.pp-year-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.pp-year-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pp-year-btn:focus-visible,
+.pp-btn:focus-visible,
+.pp-flag-strip:focus-visible {
+  outline: 2px solid var(--pp-teal);
+  outline-offset: 2px;
+}
+
+/* statistiques : deux colonnes, grande typographie */
+.pp-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-4);
+  margin: 0;
+}
+.pp-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pp-stat-value {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: clamp(1.5rem, 8.4cqw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  color: var(--pp-ink);
+}
+.pp-unit {
+  font-size: 0.6em;
+  font-weight: 400;
+  color: var(--pp-ink-2);
+}
+
+/* drapeaux */
+.pp-flags {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pp-flag-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 4px 2px 8px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+.pp-flag-strip > li {
+  flex: none;
+  scroll-snap-align: start;
+}
+.pp-flag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 1px solid var(--pp-gold-dim);
+  background: var(--pp-ocean);
+  font-size: 40px;
+  line-height: 40px;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  user-select: none;
+}
+.pp-flag--code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--pp-ink);
+}
+.pp-flag-names {
+  color: var(--pp-ink-3);
+}
+
+/* carte annuelle */
+.pp-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--pp-line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.pp-map-ocean {
+  fill: var(--pp-ocean);
+}
+.pp-map-grid {
+  fill: none;
+  stroke: var(--pp-ink);
+  stroke-width: 0.3;
+  opacity: 0.07;
+}
+.pp-map-land {
+  fill: var(--pp-land);
+  stroke: var(--pp-coast);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.pp-map-halo {
+  fill: none;
+  stroke: var(--pp-arc-a);
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.2;
+}
+.pp-map-arc {
+  fill: none;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pp-arc-stop-a {
+  stop-color: var(--pp-arc-a);
+}
+.pp-arc-stop-b {
+  stop-color: var(--pp-arc-b);
+}
+.pp-map-dot {
+  fill: var(--pp-ink);
+  stroke: var(--pp-arc-a);
+  stroke-width: 0.8;
+}
+.pp-map-label {
+  font-family: var(--font-mono);
+  fill: var(--pp-ink);
+  stroke: var(--pp-ocean);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+/* compagnies */
+.pp-airlines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pp-chip {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--pp-line);
+  border-radius: var(--radius-control);
+  background: rgb(255 255 255 / 0.04);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--pp-ink);
+}
+.pp-chip-code {
+  font-weight: 700;
+}
+
+/* pied de page : actions intégrées au document */
+.pp-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--pp-line);
+}
+.pp-footer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+.pp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--pp-line);
+  border-radius: var(--radius-control);
+  background: rgb(255 255 255 / 0.04);
+  color: var(--pp-ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-press) var(--ease-out);
+}
+.pp-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.pp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pp-btn--primary {
+  border-color: var(--pp-teal);
+  background: var(--pp-teal);
+  color: #061316;
+}
+.pp-btn--ghost {
+  background: transparent;
+  color: var(--pp-ink-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pp-btn--primary:hover:not(:disabled) {
+    background: #5fd0df;
+  }
+  .pp-btn--secondary:hover,
+  .pp-btn--ghost:hover,
+  .pp-year-btn:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.09);
+  }
+}
+
+/* MRZ décorative */
+.pp-mrz {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  background: var(--pp-band);
+  border-top: 1px dashed var(--pp-line);
+  font-family: var(--font-mono);
+  font-size: calc((100cqw - 32px) / 28.4);
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: pre;
+  overflow: hidden;
+  color: var(--pp-ink-2);
+  user-select: none;
+}

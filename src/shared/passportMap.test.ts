@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { AirportRef, Flight } from './flights.ts';
 import { haversineKm } from './geo.ts';
 import {
+  arcsPath,
   buildYearMap,
   graticuleLines,
+  graticulePath,
   layoutCoversPoint,
   layoutPoint,
   MAP_HEIGHT,
   MAP_WIDTH,
+  placeLabels,
   projectPoint,
   shareImageLayout,
 } from './passportMap.ts';
@@ -185,5 +188,64 @@ describe('year map generation budget', () => {
     expect(map.arcs.length).toBe(2000);
     expect(elapsedMs).toBeLessThan(1000);
     console.log(`buildYearMap(2000 vols) = ${elapsedMs.toFixed(1)} ms`);
+  });
+});
+
+describe('chemins SVG fusionnés', () => {
+  it('graticulePath : un seul chemin pour toutes les lignes du graticule', () => {
+    const d = graticulePath();
+    expect(d.split('M').length - 1).toBe(graticuleLines().length);
+    expect(d.startsWith('M0 0L0 180')).toBe(true);
+  });
+
+  it('arcsPath : un sous-chemin par segment de géodésique, vide sans vol', () => {
+    const flights = [
+      makeFlight({ id: 'F1' }),
+      makeFlight({
+        id: 'F2',
+        origin: ap('AKL', 'NZ', -37.01, 174.79),
+        destination: ap('HNL', 'US', 21.32, -157.92),
+      }),
+    ];
+    const map = buildYearMap(flights, 2026);
+    const segments = map.arcs.reduce((n, a) => n + a.segments.length, 0);
+    expect(segments).toBeGreaterThan(2); // AKL→HNL coupe l'antiméridien
+    expect(arcsPath(map).split('M').length - 1).toBe(segments);
+    expect(arcsPath(buildYearMap([], 2026))).toBe('');
+  });
+});
+
+describe('placeLabels', () => {
+  const at = (iata: string, x: number, y: number, flights = 1) => ({ iata, x, y, flights });
+  const opts = { fontSize: 6.5, maxLabels: 30, dotRadius: 1.8 };
+
+  it('pose chaque étiquette à droite quand la place est libre', () => {
+    const labels = placeLabels([at('CDG', 100, 50), at('JFK', 200, 60)], opts);
+    expect(labels).toEqual([
+      expect.objectContaining({ iata: 'CDG', anchor: 'start' }),
+      expect.objectContaining({ iata: 'JFK', anchor: 'start' }),
+    ]);
+  });
+
+  it('bascule à gauche près du bord droit au lieu de déborder', () => {
+    const [label] = placeLabels([at('AKL', 357, 80)], opts);
+    expect(label?.anchor).not.toBe('start');
+    expect(label?.x).toBeLessThanOrEqual(MAP_WIDTH);
+  });
+
+  it('omet l’étiquette qui chevauche une autre plutôt que de superposer du texte', () => {
+    const labels = placeLabels([at('CDG', 100, 50, 3), at('LHR', 100.5, 50.5, 1)], opts);
+    const boxes = labels.map((l) => l.iata);
+    expect(boxes).toContain('CDG'); // le plus fréquenté est servi en premier
+    for (const l of labels) {
+      expect(l.x).toBeGreaterThanOrEqual(0);
+      expect(l.x).toBeLessThanOrEqual(MAP_WIDTH);
+    }
+  });
+
+  it('ne place aucune étiquette au-delà de maxLabels aéroports, ni sans aéroport', () => {
+    const many = Array.from({ length: 31 }, (_, i) => at(`A${i}`, 10 + i * 10, 50));
+    expect(placeLabels(many, opts)).toEqual([]);
+    expect(placeLabels([], opts)).toEqual([]);
   });
 });

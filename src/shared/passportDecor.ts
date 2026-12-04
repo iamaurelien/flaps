@@ -37,34 +37,34 @@ const WAVE_SPECS: readonly WaveSpec[] = [
     tone: 'teal',
     width: 96,
     height: 48,
-    lines: 8,
+    lines: 6,
     waves: [2, 5],
     amplitude: [5, 2.2],
     phaseStep: 0.55,
-    strokeWidth: 0.5,
-    opacity: 0.16,
+    strokeWidth: 0.4,
+    opacity: 0.12,
   },
   {
     tone: 'gold',
     width: 120,
     height: 60,
-    lines: 6,
+    lines: 4,
     waves: [3, 7],
     amplitude: [7, 2.6],
     phaseStep: 0.8,
-    strokeWidth: 0.6,
-    opacity: 0.2,
+    strokeWidth: 0.5,
+    opacity: 0.14,
   },
   {
     tone: 'violet',
     width: 72,
     height: 36,
-    lines: 6,
+    lines: 4,
     waves: [1, 4],
     amplitude: [4.5, 1.8],
     phaseStep: 0.4,
-    strokeWidth: 0.7,
-    opacity: 0.22,
+    strokeWidth: 0.6,
+    opacity: 0.14,
   },
 ];
 
@@ -149,3 +149,7 @@ export const MICROTEXT_SIZE = 3;
 export function microTextTile(unit: string, repeat = 8): string {
   return `${unit} `.repeat(repeat).trimEnd();
 }
+
+/** Silhouette d'avion de l'emblème (boîte 24×24, nez en haut), partagée par le SVG de l'écran et le Canvas du partage. */
+export const EMBLEM_PLANE_PATH =
+  'M12 3l2.2 6.8L20 12.5v2l-5.8-1.4-.4 5 2.2 1.6V21l-4-1-4 1v-1.3l2.2-1.6-.4-5L4 14.5v-2l5.8-2.7L12 3z';
