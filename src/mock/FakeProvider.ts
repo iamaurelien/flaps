@@ -1,4 +1,5 @@
-import type { FlightProvider } from '../server/providers/types.ts';
+import type { FlightProvider, Observation, TrackQuery } from '../server/providers/types.ts';
+import { computeFlightProgress } from '../shared/flightProgress.ts';
 import type { FlightPosition, FlightRecord, FlightStatus } from '../shared/types.ts';
 
 const DEFAULT_BASE_TIME = '2026-06-15T12:00:00.000Z';
@@ -185,6 +186,45 @@ export class FakeProvider implements FlightProvider {
 
   async getFlights(now?: Date): Promise<readonly FlightRecord[]> {
     return this.#buildFixtures(now ?? this.#now());
+  }
+
+  /**
+   * Deterministic scenario for any flight: absent from the feed before departure, then flying the great
+   * circle at constant speed, then on the ground at the destination. A fixture number keeps its fixture
+   * delay (AF1234: +25 min), so the tracker walks scheduled → active → landed with that delay.
+   */
+  async observe(q: TrackQuery, now: Date = this.#now()): Promise<Observation | null> {
+    const fixture = FIXTURES.find((f) => f.number === q.flightNumber);
+    const dep = q.schedDep + (fixture?.delay ?? 0) * 60_000;
+    const arr = q.schedArr + (fixture?.arrDelay ?? fixture?.delay ?? 0) * 60_000;
+    const nowMs = now.getTime();
+    if (nowMs < dep) return null;
+    const p = computeFlightProgress(
+      {
+        scheduledDeparture: iso(dep),
+        scheduledArrival: iso(arr),
+        actualDeparture: null,
+        actualArrival: null,
+        delayMinutes: 0,
+        status: 'active',
+        origin: q.origin,
+        destination: q.destination,
+        divertedTo: null,
+      },
+      nowMs,
+    );
+    const onGround = p.phase === 'after';
+    return {
+      observedAt: nowMs,
+      onGround,
+      position: {
+        lat: p.position[1],
+        lon: p.position[0],
+        altitudeFt: onGround ? 0 : 36_000,
+        groundSpeedKt: onGround ? 0 : Math.round(p.totalKm / ((arr - dep) / 3_600_000) / 1.852),
+        headingDeg: p.headingDeg,
+      },
+    };
   }
 
   async getFlightByNumber(flightNumber: string, now?: Date): Promise<FlightRecord | null> {
