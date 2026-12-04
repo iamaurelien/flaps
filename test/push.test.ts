@@ -296,8 +296,13 @@ describe('push subscription API', () => {
     const takeoffRes = await push.notifyStatusChange('scheduled', SAMPLE_FLIGHT);
     expect(takeoffRes).toEqual({ status: 'sent', sent: 2, revoked: 0, failed: 0 });
     expect(sent).toHaveLength(2);
-    const esTakeoff = decryptAes128Gcm(sent[0]?.body ?? new Uint8Array(), subEs);
-    const frTakeoff = decryptAes128Gcm(sent[1]?.body ?? new Uint8Array(), subFr);
+    const reqFor = (slice: PushTransportRequest[], endpoint: string) => {
+      const req = slice.find((r) => r.endpoint === endpoint);
+      if (!req) throw new Error(`missing delivery for ${endpoint}`);
+      return req;
+    };
+    const esTakeoff = decryptAes128Gcm(reqFor(sent, subEs.endpoint).body, subEs);
+    const frTakeoff = decryptAes128Gcm(reqFor(sent, subFr.endpoint).body, subFr);
     expect(esTakeoff.notification.lang).toBe('es');
     expect(esTakeoff.notification.title).toBe('AF1234 · CDG → JFK');
     expect(esTakeoff.notification.body).toBe('Despegue confirmado · Retraso +25 min');
@@ -317,7 +322,7 @@ describe('push subscription API', () => {
 
     const landingRes = await push.notifyStatusChange('active', { ...SAMPLE_FLIGHT, status: 'landed', delayMinutes: 0 });
     expect(landingRes).toEqual({ status: 'sent', sent: 2, revoked: 0, failed: 0 });
-    const updatedLanding = decryptAes128Gcm(sent[2]?.body ?? new Uint8Array(), subEs);
+    const updatedLanding = decryptAes128Gcm(reqFor(sent.slice(2), subEs.endpoint).body, subEs);
     expect(updatedLanding.notification.lang).toBe('fr');
     expect(updatedLanding.notification.body).toBe('Atterri à JFK');
   });
