@@ -143,6 +143,8 @@ async function verifySwBehavior(swSource: string, expectedUrls: readonly string[
   };
 
   let skipWaitingCalled = false;
+  const shown: string[] = [];
+  const opened: string[] = [];
   const selfMock = {
     location: new URL('https://example.com/sw.js'),
     addEventListener: (type: string, fn: (event: unknown) => void) => {
@@ -153,7 +155,12 @@ async function verifySwBehavior(swSource: string, expectedUrls: readonly string[
     skipWaiting: async () => {
       skipWaitingCalled = true;
     },
-    clients: { claim: async () => {} },
+    registration: { showNotification: async (title: string) => void shown.push(title) },
+    clients: {
+      claim: async () => {},
+      matchAll: async () => [],
+      openWindow: async (url: string) => void opened.push(url),
+    },
   };
 
   const sandbox = {
@@ -222,6 +229,30 @@ async function verifySwBehavior(swSource: string, expectedUrls: readonly string[
     fn({ data: { type: 'SKIP_WAITING' } });
   }
   assert(skipWaitingCalled, 'SKIP_WAITING message did not invoke skipWaiting()');
+
+  // 5. Verify push fallback & notificationclick handlers.
+  const tasks: Promise<unknown>[] = [];
+  const nav = 'https://example.com/#/flights/test-id';
+  for (const fn of listeners.get('push') ?? []) {
+    fn({
+      data: { json: () => ({ web_push: 8030, notification: { title: 'AF1234', body: 'OK', navigate: nav } }) },
+      waitUntil: (p: Promise<unknown>) => tasks.push(p),
+    });
+  }
+  let closed = false;
+  for (const fn of listeners.get('notificationclick') ?? []) {
+    fn({
+      notification: {
+        data: { navigate: nav },
+        close: () => {
+          closed = true;
+        },
+      },
+      waitUntil: (p: Promise<unknown>) => tasks.push(p),
+    });
+  }
+  await Promise.all(tasks);
+  assert(shown[0] === 'AF1234' && closed && opened[0] === nav, 'SW push/notificationclick fallback failed');
 }
 
 async function main(): Promise<void> {

@@ -22,6 +22,7 @@ export interface AddedFlightNotice {
 
 export interface FlightsScreenProps {
   addedNotice: AddedFlightNotice | null;
+  focusedFlightId?: string | null;
   onClearNotice: () => void;
 }
 
@@ -106,7 +107,7 @@ function NextFlightHero({ flight }: { flight: Flight }) {
   );
 }
 
-export function FlightsScreen({ addedNotice, onClearNotice }: FlightsScreenProps) {
+export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNotice }: FlightsScreenProps) {
   const [data, setData] = useState<FlightList | null>(null);
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [loading, setLoading] = useState(true);
@@ -131,14 +132,19 @@ export function FlightsScreen({ addedNotice, onClearNotice }: FlightsScreenProps
   }, [load]);
 
   useEffect(() => {
-    if (!addedNotice || !data) return;
-    const inPast = data.past.some((f) => f.id === addedNotice.id);
+    const targetId = addedNotice?.id ?? focusedFlightId;
+    if (!targetId || !data) return;
+    const inPast = data.past.some((f) => f.id === targetId);
     if (inPast) setTab('past');
+    else if (data.upcoming.some((f) => f.id === targetId)) setTab('upcoming');
     const raf = window.requestAnimationFrame(() => {
-      document.getElementById(`flight-${addedNotice.id}`)?.focus();
+      const el = document.getElementById(`flight-${targetId}`);
+      if (!el) return;
+      el.scrollIntoView?.({ block: 'center' });
+      el.focus();
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [addedNotice, data]);
+  }, [addedNotice, focusedFlightId, data]);
 
   async function handleDelete(id: string): Promise<void> {
     setDeletingId(id);

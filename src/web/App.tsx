@@ -11,7 +11,7 @@ import type { AuthStatus, MeResponse } from '../shared/types.ts';
 import { registerServiceWorker, type SwUpdateHandle } from '../sw/register.ts';
 import { getJson, postJson } from './api.ts';
 import { TabBar } from './components/TabBar.tsx';
-import { navigate, useRoute } from './router.ts';
+import { navigate, useFlightFocusId, useRoute } from './router.ts';
 import { AddFlightScreen } from './screens/AddFlightScreen.tsx';
 import { AuthScreen } from './screens/AuthScreen.tsx';
 import { type AddedFlightNotice, FlightsScreen } from './screens/FlightsScreen.tsx';
@@ -22,6 +22,7 @@ import { getStoredTheme, setThemePreference, type ThemePreference } from './them
 
 export function App() {
   const route = useRoute();
+  const focusedFlightId = useFlightFocusId();
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [theme, setTheme] = useState<ThemePreference>(() => getStoredTheme());
@@ -157,7 +158,13 @@ export function App() {
             {error}
           </p>
         )}
-        {route === 'flights' && <FlightsScreen addedNotice={addedNotice} onClearNotice={() => setAddedNotice(null)} />}
+        {route === 'flights' && (
+          <FlightsScreen
+            addedNotice={addedNotice}
+            focusedFlightId={focusedFlightId}
+            onClearNotice={() => setAddedNotice(null)}
+          />
+        )}
         {route === 'flights-new' && <AddFlightScreen onFlightAdded={handleFlightAdded} />}
         {route === 'globe' && <GlobeScreen />}
         {route === 'passport' && (

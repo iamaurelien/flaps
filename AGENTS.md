@@ -57,7 +57,7 @@ Inspiré de Flighty, aucun code ni asset copié. Budget d'exploitation : 0 $/moi
 - Le globe : ne pas utiliser `cameraForBounds` ni `maxBounds` en projection globe ; calculer centre/zoom à la main.
 
 ## Sécurité et données perso
-- PNR, sièges, trajets = données sensibles : jamais dans les logs ni les notifications push. Cookies `HttpOnly`, `Secure`, `SameSite=Lax`. Rate-limit sur l'auth. CSP stricte, pas de script inline.
+- PNR, sièges, noms = données sensibles : jamais dans les logs ni les notifications push (les notifications push ne contiennent que numéro de vol, aéroports, statut et retard éventuel ; les logs ne contiennent ni PNR ni itinéraire). Cookies `HttpOnly`, `Secure`, `SameSite=Lax`. Rate-limit sur l'auth. CSP stricte, pas de script inline.
 - Conteneur : utilisateur non-root, `read_only`, `cap_drop: ALL`, `no-new-privileges`, volume unique `./data:/app/data`.
 - Écoute en `0.0.0.0` interdite hors conteneur sans `ALLOW_PUBLIC_BIND=1`. Derrière un reverse proxy : `TRUSTED_PROXIES` précis.
 

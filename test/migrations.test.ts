@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/server/db/sqlite.ts';
 
+const SQL_0005 = readFileSync(new URL('../src/server/db/migrations/0005_push.sql', import.meta.url), 'utf8');
 const SQL_0002 = readFileSync(new URL('../src/server/db/migrations/0002_flights.sql', import.meta.url), 'utf8');
 const SQL_0001 = readFileSync(new URL('../src/server/db/migrations/0001_init.sql', import.meta.url), 'utf8');
 const dirs: string[] = [];
@@ -23,13 +24,28 @@ const tableColumns = (db: DatabaseSync): string[] =>
   );
 
 describe('migrations', () => {
-  it('are replayable: a second run applies nothing and the raw 0002 SQL runs twice', () => {
+  it('are replayable: a second run applies nothing and the raw 0002/0005 SQL run twice', () => {
     const db = openDatabase(':memory:');
     expect(runMigrations(db)).toEqual([]);
     db.exec(SQL_0002);
     db.exec(SQL_0002);
+    db.exec(SQL_0005);
+    db.exec(SQL_0005);
     expect(tableColumns(db)).toEqual(
-      expect.arrayContaining(['flight_number', 'sched_dep', 'diverted_to', 'key', 'count']),
+      expect.arrayContaining([
+        'flight_number',
+        'sched_dep',
+        'diverted_to',
+        'key',
+        'count',
+        'source',
+        'endpoint',
+        'p256dh',
+        'auth',
+        'last_used_at',
+        'revoked_at',
+        'idempotency_key',
+      ]),
     );
     db.close();
   });
@@ -43,7 +59,15 @@ describe('migrations', () => {
     const db = openDatabase(dir);
     expect((db.prepare('SELECT display_name FROM users').get() as { display_name: string }).display_name).toBe('Owner');
     expect(runMigrations(db)).toEqual([]);
-    for (const table of ['trips', 'flights', 'lookup_cache', 'request_quota']) {
+    for (const table of [
+      'trips',
+      'flights',
+      'flight_live',
+      'lookup_cache',
+      'request_quota',
+      'push_subscriptions',
+      'push_deliveries',
+    ]) {
       expect((db.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE name = ?').get(table) as { n: number }).n).toBe(
         1,
       );
