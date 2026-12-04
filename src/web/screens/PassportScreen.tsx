@@ -6,7 +6,7 @@ import { computePassportStats } from '../../shared/passport.ts';
 import { buildPassportDocument, flagEmoji, neighbourYear, resolveYear } from '../../shared/passportDocument.ts';
 import type { MeResponse } from '../../shared/types.ts';
 import { getJson } from '../api.ts';
-import { CalendarIcon, ShareIcon } from '../components/Icons.tsx';
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, ShareIcon } from '../components/Icons.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import { formatDistanceKm, formatDurationMs, formatIssueDate } from '../format.ts';
 import { getActiveMessages, useLocale } from '../locale.ts';
@@ -35,9 +35,9 @@ function StatValue({ text }: { text: string }) {
   );
 }
 
-function Field({ label, children, wide }: { label: string; children: ComponentChildren; wide?: boolean }) {
+function Field({ label, children }: { label: string; children: ComponentChildren }) {
   return (
-    <div class={wide ? 'pp-field pp-field--wide' : 'pp-field'}>
+    <div class="pp-field">
       <dt class="pp-label">{label}</dt>
       <dd class="pp-field-value">{children}</dd>
     </div>
@@ -189,10 +189,16 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
 
   const countryNames = doc.countries.map((code) => formatRegionName(code, locale));
   const noFlights = !loading && flights.length === 0;
+  const showDocument = !(loading && !data) && !noFlights;
+  // la page n'affiche que 4 chiffres ; les 6 de `statCells` restent ceux de l'image de partage
+  const shownStats = [statCells[0], statCells[1], statCells[2], statCells[4]] as const;
+  const hasNotes = stats.activeCount > 0 || stats.cancelledCount > 0 || stats.unlocalizedCount > 0;
+  const shareLabel = sharing ? m.passport.shareBusy : m.passport.shareMap;
+  const stripLabel = `${m.passport.flagsHeading(year)} · ${m.passport.airlinesHeading}`;
   const flapDigits = Math.min(Math.max(String(stats.flightCount).length, 2), 4);
 
   return (
-    <div class="pp-screen">
+    <div class={open ? 'pp-screen is-open' : 'pp-screen'}>
       {error && (
         <div class="notice-error notice-error--action" role="alert">
           <span>{error}</span>
@@ -202,7 +208,13 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
         </div>
       )}
 
-      <section class="pp" aria-labelledby="pp-title">
+      {shareNote && (
+        <p class="pp-share-note" role="status" aria-live="polite">
+          {shareNote}
+        </p>
+      )}
+
+      <section class={open ? 'pp is-open' : 'pp'} aria-labelledby="pp-title">
         <h1 id="pp-title" class="sr-only">
           {m.passport.title}
         </h1>
@@ -219,31 +231,68 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
             inert={!open}
           >
             <PassportDecor idPrefix="ppd" microText={m.passport.coverTag} />
-            <div class="pp-body">
+            <div
+              class={[
+                'pp-body',
+                showDocument ? 'pp-body--ready' : 'pp-body--empty',
+                showDocument && hasNotes && 'pp-body--notes',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
               <header class="pp-head">
                 <Emblem class="pp-seal" />
-                <div class="pp-head-text">
-                  <h2 id="pp-doc-title" class="pp-doc-title" tabIndex={-1} ref={titleRef}>
-                    {m.passport.docTitles.map((t, i) => (
-                      <span key={t.lang}>
-                        {i > 0 && <span class="pp-sep"> · </span>}
-                        <span lang={t.lang}>{t.text}</span>
-                      </span>
-                    ))}
-                  </h2>
-                  <p class="pp-subtitle">{m.passport.docSubtitle}</p>
-                </div>
+                <h2 id="pp-doc-title" class="pp-doc-title" tabIndex={-1} ref={titleRef}>
+                  {m.passport.docTitles.map((t, i) => (
+                    <span key={t.lang}>
+                      {i > 0 && <span class="pp-sep"> · </span>}
+                      <span lang={t.lang}>{t.text}</span>
+                    </span>
+                  ))}
+                </h2>
+                <p class="pp-subtitle sr-only">{m.passport.docSubtitle}</p>
                 <SplitFlap
                   value={String(Math.min(stats.flightCount, 9999)).padStart(flapDigits, '0')}
                   length={flapDigits}
-                  size="md"
+                  size="sm"
                   align="right"
                   label={m.passport.flapCountLabel(stats.flightCount)}
                 />
+                <div class="pp-actions">
+                  <button
+                    type="button"
+                    class="pp-act pp-act--share"
+                    onClick={() => void handleShare()}
+                    disabled={sharing || map.flightCount === 0}
+                    aria-label={shareLabel}
+                    aria-busy={sharing ? 'true' : undefined}
+                    title={shareLabel}
+                  >
+                    <ShareIcon />
+                  </button>
+                  <a
+                    href="/api/passport.ics"
+                    download={m.passport.exportIcsFileName}
+                    class="pp-act pp-act--ics"
+                    aria-label={m.passport.exportIcsLabel(flights.length)}
+                    title={m.passport.exportIcs}
+                  >
+                    <CalendarIcon />
+                  </a>
+                  <button
+                    type="button"
+                    class="pp-act pp-act--close"
+                    onClick={() => toggle(false)}
+                    aria-label={m.passport.closeLabel}
+                    title={m.passport.closeButton}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
               </header>
 
               {loading && !data ? (
-                <p class="pp-note" role="status" aria-live="polite">
+                <p class="pp-note pp-empty" role="status" aria-live="polite">
                   {m.app.loading}
                 </p>
               ) : noFlights ? (
@@ -254,9 +303,14 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
               ) : (
                 <>
                   <dl class="pp-identity">
-                    <Field label={m.passport.identType}>
-                      <span translate={false}>P</span>
-                    </Field>
+                    <div class="pp-field pp-field--name">
+                      <dt class="pp-label sr-only">{m.passport.identName}</dt>
+                      <dd class="pp-field-value">
+                        <span class="pp-name" translate={false}>
+                          {ownerLabel}
+                        </span>
+                      </dd>
+                    </div>
                     <Field label={m.passport.identCountry}>
                       {doc.home ? (
                         <>
@@ -269,16 +323,6 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
                         <span aria-hidden="true">—</span>
                       )}
                     </Field>
-                    <Field label={m.passport.identName} wide>
-                      <span class="pp-name" translate={false}>
-                        {ownerLabel}
-                      </span>
-                    </Field>
-                    <Field label={m.passport.identNumber}>
-                      <span class="pp-mono" translate={false}>
-                        {doc.docNumber}
-                      </span>
-                    </Field>
                     <Field label={m.passport.identIssued}>
                       {doc.issued !== null ? (
                         <span class="pp-mono" translate={false}>
@@ -288,35 +332,15 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
                         <span aria-hidden="true">—</span>
                       )}
                     </Field>
+                    <Field label={m.passport.identNumber}>
+                      <span class="pp-mono" translate={false}>
+                        {doc.docNumber}
+                      </span>
+                    </Field>
                   </dl>
 
-                  {/* biome-ignore lint/a11y/useSemanticElements: un <fieldset> impose un cadre et une légende, ici un simple groupe de deux boutons */}
-                  <div class="pp-year" role="group" aria-label={m.passport.identYear}>
-                    <button
-                      type="button"
-                      class="pp-year-btn"
-                      onClick={() => prevYear !== null && setSelectedYear(prevYear)}
-                      disabled={prevYear === null}
-                      aria-label={m.passport.yearPrev}
-                    >
-                      <span aria-hidden="true">←</span>
-                    </button>
-                    <p class="pp-year-value" aria-live="polite">
-                      {year}
-                    </p>
-                    <button
-                      type="button"
-                      class="pp-year-btn"
-                      onClick={() => nextYear !== null && setSelectedYear(nextYear)}
-                      disabled={nextYear === null}
-                      aria-label={m.passport.yearNext}
-                    >
-                      <span aria-hidden="true">→</span>
-                    </button>
-                  </div>
-
                   <dl class="pp-stats">
-                    {statCells.map(([value, label]) => (
+                    {shownStats.map(([value, label]) => (
                       <div class="pp-stat" key={label}>
                         <dt class="pp-label">{label}</dt>
                         <dd class="pp-stat-value" translate={false}>
@@ -326,122 +350,133 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
                     ))}
                   </dl>
 
-                  {(stats.activeCount > 0 || stats.cancelledCount > 0 || stats.unlocalizedCount > 0) && (
-                    <div class="pp-notes">
-                      {stats.activeCount > 0 && <p class="pp-note">{m.passport.activeNote(stats.activeCount)}</p>}
-                      {stats.cancelledCount > 0 && (
-                        <p class="pp-note">{m.passport.cancelledNote(stats.cancelledCount)}</p>
-                      )}
-                      {stats.unlocalizedCount > 0 && (
-                        <p class="pp-note">{m.passport.unlocalizedNote(stats.unlocalizedCount)}</p>
-                      )}
+                  <div class="pp-mapblock">
+                    <div class="pp-mapcard">
+                      {/* biome-ignore lint/a11y/useSemanticElements: un <fieldset> impose un cadre et une légende, ici un simple groupe de deux boutons */}
+                      <div class="pp-year" role="group" aria-label={m.passport.identYear}>
+                        <button
+                          type="button"
+                          class="pp-year-btn"
+                          onClick={() => prevYear !== null && setSelectedYear(prevYear)}
+                          disabled={prevYear === null}
+                          aria-label={m.passport.yearPrev}
+                        >
+                          <ChevronLeftIcon />
+                        </button>
+                        <p class="pp-year-value" aria-live="polite">
+                          {year}
+                        </p>
+                        <button
+                          type="button"
+                          class="pp-year-btn"
+                          onClick={() => nextYear !== null && setSelectedYear(nextYear)}
+                          disabled={nextYear === null}
+                          aria-label={m.passport.yearNext}
+                        >
+                          <ChevronRightIcon />
+                        </button>
+                      </div>
+                      <div class="pp-mapbox">
+                        {map.flightCount === 0 ? (
+                          <p class="pp-note pp-map-empty">{m.passport.mapEmpty}</p>
+                        ) : (
+                          <YearMapView
+                            map={map}
+                            label={m.passport.mapLabel(year)}
+                            summary={m.passport.mapSummary(
+                              year,
+                              map.flightCount,
+                              map.airports.length,
+                              formatDistanceKm(map.totalKm, locale),
+                            )}
+                          />
+                        )}
+                      </div>
                     </div>
-                  )}
+                    {hasNotes && (
+                      <div class="pp-notes">
+                        <span class="pp-notes-lead" aria-hidden="true">
+                          {m.passport.notesLead}
+                        </span>
+                        {stats.activeCount > 0 && (
+                          <span class="pp-note" title={m.passport.activeNote(stats.activeCount)}>
+                            <span aria-hidden="true">{m.passport.activeShort(stats.activeCount)}</span>
+                            <span class="sr-only">{m.passport.activeNote(stats.activeCount)}</span>
+                          </span>
+                        )}
+                        {stats.cancelledCount > 0 && (
+                          <span class="pp-note" title={m.passport.cancelledNote(stats.cancelledCount)}>
+                            <span aria-hidden="true">{m.passport.cancelledShort(stats.cancelledCount)}</span>
+                            <span class="sr-only">{m.passport.cancelledNote(stats.cancelledCount)}</span>
+                          </span>
+                        )}
+                        {stats.unlocalizedCount > 0 && (
+                          <span class="pp-note" title={m.passport.unlocalizedNote(stats.unlocalizedCount)}>
+                            <span aria-hidden="true">{m.passport.unlocalizedShort(stats.unlocalizedCount)}</span>
+                            <span class="sr-only">{m.passport.unlocalizedNote(stats.unlocalizedCount)}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
-                  <section class="pp-flags" aria-label={m.passport.flagsHeading(year)}>
-                    <h3 class="pp-label">{m.passport.flagsHeading(year)}</h3>
-                    {doc.countries.length === 0 ? (
+                  {/* biome-ignore lint/a11y/useSemanticElements: bande défilable au clavier, deux listes sous un même libellé */}
+                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: bande défilable au clavier */}
+                  <div class="pp-strip" role="group" tabIndex={0} aria-label={stripLabel}>
+                    {doc.countries.length === 0 && stats.airlines.length === 0 ? (
                       <p class="pp-note">{m.passport.flagsNone}</p>
                     ) : (
                       <>
-                        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: bande défilable au clavier */}
-                        {/* biome-ignore lint/a11y/noRedundantRoles: Safari retire la sémantique de liste avec list-style: none */}
-                        <ul class="pp-flag-strip" role="list" tabIndex={0} aria-label={m.passport.flagsHeading(year)}>
-                          {doc.countries.map((code, i) => {
-                            const name = countryNames[i] ?? code;
-                            const emoji = flagEmoji(code);
-                            return (
-                              <li key={code}>
-                                <span
-                                  class={emojiOk && emoji ? 'pp-flag' : 'pp-flag pp-flag--code'}
-                                  role="img"
-                                  aria-label={name}
-                                  title={name}
-                                  data-country={code}
-                                  translate={false}
-                                >
-                                  {emojiOk && emoji ? emoji : code}
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                        <p class="pp-note pp-flag-names" aria-hidden="true">
-                          {countryNames.join(' · ')}
-                        </p>
+                        {doc.countries.length > 0 && (
+                          // biome-ignore lint/a11y/noRedundantRoles: Safari retire la sémantique de liste avec list-style: none
+                          <ul class="pp-flag-strip" role="list" aria-label={m.passport.flagsHeading(year)}>
+                            {doc.countries.map((code, i) => {
+                              const name = countryNames[i] ?? code;
+                              const emoji = flagEmoji(code);
+                              return (
+                                <li key={code}>
+                                  <span
+                                    class={emojiOk && emoji ? 'pp-flag' : 'pp-flag pp-flag--code'}
+                                    role="img"
+                                    aria-label={name}
+                                    title={name}
+                                    data-country={code}
+                                    translate={false}
+                                  >
+                                    {emojiOk && emoji ? emoji : code}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                        {stats.airlines.length > 0 && (
+                          // biome-ignore lint/a11y/noRedundantRoles: Safari retire la sémantique de liste avec list-style: none
+                          <ul class="pp-chips" role="list" aria-label={m.passport.airlinesHeading}>
+                            {stats.airlines.map((airline) => {
+                              const chipLabel = `${airline.name ? `${airline.name} (${airline.iata})` : airline.iata}, ${m.passport.airlineFlights(airline.flights)}`;
+                              return (
+                                <li key={airline.iata}>
+                                  <span
+                                    class="pp-chip"
+                                    role="img"
+                                    aria-label={chipLabel}
+                                    title={chipLabel}
+                                    translate={false}
+                                  >
+                                    <span class="pp-mono pp-chip-code">{airline.iata}</span>
+                                    <span class="pp-mono pp-muted">×{airline.flights}</span>
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
                       </>
                     )}
-                  </section>
-
-                  {map.flightCount === 0 ? (
-                    <p class="pp-note">{m.passport.mapEmpty}</p>
-                  ) : (
-                    <YearMapView
-                      map={map}
-                      label={m.passport.mapLabel(year)}
-                      summary={m.passport.mapSummary(
-                        year,
-                        map.flightCount,
-                        map.airports.length,
-                        formatDistanceKm(map.totalKm, locale),
-                      )}
-                    />
-                  )}
-
-                  {stats.airlines.length > 0 && (
-                    <section class="pp-airlines">
-                      <h3 class="pp-label">{m.passport.airlinesHeading}</h3>
-                      <ul class="pp-chips">
-                        {stats.airlines.map((airline) => (
-                          <li key={airline.iata} class="pp-chip">
-                            <span class="pp-mono pp-chip-code" translate={false}>
-                              {airline.iata}
-                            </span>
-                            {airline.name && <span class="pp-muted">{airline.name}</span>}
-                            <span class="pp-muted">{m.passport.airlineFlights(airline.flights)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
+                  </div>
                 </>
               )}
-
-              <footer class="pp-footer">
-                <button
-                  type="button"
-                  class="pp-btn pp-btn--primary"
-                  onClick={() => void handleShare()}
-                  disabled={sharing || map.flightCount === 0}
-                >
-                  <ShareIcon />
-                  <span>{sharing ? m.passport.shareBusy : m.passport.shareMap}</span>
-                </button>
-                {shareNote && (
-                  <p class="pp-note" role="status" aria-live="polite">
-                    {shareNote}
-                  </p>
-                )}
-                <div class="pp-footer-row">
-                  <a
-                    href="/api/passport.ics"
-                    download={m.passport.exportIcsFileName}
-                    class="pp-btn pp-btn--secondary"
-                    aria-label={m.passport.exportIcsLabel(flights.length)}
-                  >
-                    <CalendarIcon />
-                    <span>{m.passport.exportIcs}</span>
-                  </a>
-                  <button
-                    type="button"
-                    class="pp-btn pp-btn--ghost"
-                    onClick={() => toggle(false)}
-                    aria-label={m.passport.closeLabel}
-                  >
-                    <span>{m.passport.closeButton}</span>
-                  </button>
-                </div>
-              </footer>
 
               <div class="pp-mrz" aria-hidden="true" title={m.passport.mrzNote}>
                 <span>{doc.mrz[0]}</span>

@@ -289,6 +289,10 @@ export const fr = {
       n > 1
         ? `${n} vols non localisés (aéroport inconnu), exclus des totaux`
         : `${n} vol non localisé (aéroport inconnu), exclu des totaux`,
+    notesLead: 'Hors totaux',
+    activeShort: (n: number) => `${n} en cours`,
+    cancelledShort: (n: number) => (n > 1 ? `${n} annulés` : `${n} annulé`),
+    unlocalizedShort: (n: number) => (n > 1 ? `${n} non localisés` : `${n} non localisé`),
     yearPrev: 'Année précédente',
     yearNext: 'Année suivante',
     mapLabel: (year: number) => `Carte des vols de ${year}`,
