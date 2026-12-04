@@ -75,7 +75,7 @@ async function rects(page: Page, selectors: readonly string[]): Promise<Record<s
 }
 
 /** Rien n'est coupé, rien ne se superpose, la page reste au-dessus de la barre d'onglets. */
-async function assertIntact(page: Page, label: string, o: { fits: boolean }): Promise<void> {
+async function assertIntact(page: Page, label: string, o: { fits: boolean; narrow?: boolean }): Promise<void> {
   if (!o.fits) await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
   const r = await rects(page, [...BLOCKS, '.pp-page', '.pp-mapbox', '.pp-notes', '.tabbar']);
   const tabbar = r['.tabbar'];
@@ -97,8 +97,10 @@ async function assertIntact(page: Page, label: string, o: { fits: boolean }): Pr
   const map = r['.pp-mapbox'];
   assert.ok(map && map.height >= 139.5, `${label}: carte ≥ 140 px (${map?.height})`);
   assert.ok(map.height <= 360.5, `${label}: carte ≤ 360 px (${map.height})`);
+  // les notes (présentes seulement s'il y a des vols hors totaux) ne prennent jamais plus de 16 px ;
+  // sous ~300 px de large elles peuvent passer à la ligne plutôt que d'être rognées
   const notes = r['.pp-notes'];
-  assert.ok(notes && notes.height <= 16.5, `${label}: notes ≤ 16 px (${notes?.height})`);
+  if (notes && !o.narrow) assert.ok(notes.height <= 16.5, `${label}: notes ≤ 16 px (${notes.height})`);
 
   // texte jamais tronqué ni débordant, cibles tactiles ≥ 44 px
   const bad = await page.evaluate<string[]>(`(() => {
@@ -108,6 +110,23 @@ async function assertIntact(page: Page, label: string, o: { fits: boolean }): Pr
         if (el.scrollWidth > el.clientWidth + 1) out.push(s + ' déborde ' + el.scrollWidth + '>' + el.clientWidth);
         if (getComputedStyle(el).textOverflow !== 'clip') out.push(s + ' text-overflow');
       }
+    }
+    // aucun élément (hors bande défilante, volontairement défilable) ne sort de la page ni ne déborde de sa boîte
+    const pageBox = document.querySelector('.pp-page').getBoundingClientRect();
+    for (const el of document.querySelectorAll('.pp-body *')) {
+      if (el.closest('.pp-strip, .sr-only, svg, .pp-mrz') || el.classList.contains('sr-only')) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 && b.height === 0) continue;
+      if (b.left < pageBox.left - 0.5 || b.right > pageBox.right + 0.5) out.push(el.className + ' hors page ' + Math.round(b.left) + '..' + Math.round(b.right));
+      if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(el.className + ' rogné ' + el.scrollWidth + '>' + el.clientWidth);
+    }
+    // MRZ : le texte réel garde une marge dans la bande (pas d'égalité)
+    for (const span of document.querySelectorAll('.pp-mrz span')) {
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const w = range.getBoundingClientRect().width;
+      const room = document.querySelector('.pp-mrz').clientWidth - 24;
+      if (w > room - 4) out.push('MRZ sans marge ' + Math.round(w) + ' pour ' + room);
     }
     for (const el of document.querySelectorAll('.pp-act, .pp-year-btn')) {
       const b = el.getBoundingClientRect();
@@ -136,6 +155,8 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage', '--disable-gpu'] });
   const server = await startTestServer(true);
   const empty = await startTestServer(false);
+  // `/api/auth/*` est limité à 20 requêtes / 5 min : un serveur par groupe de cas évite d'y buter
+  const narrowServer = await startTestServer(true);
   try {
     const FIT: Array<[number, number]> = [
       [430, 740], // Safari iPhone Pro Max, barres visibles
@@ -189,11 +210,30 @@ async function main(): Promise<void> {
       await small.close();
     }
 
+    // très étroit (petits écrans, zoom navigateur 150 %) : pas de rognage horizontal, défilement vertical permis
+    for (const [width, height] of [
+      [320, 568],
+      [287, 493],
+      [260, 563],
+    ] as const) {
+      for (const locale of ['fr', 'es'] as const) {
+        const label = `${width}×${height} ${locale}`;
+        const narrow = await open(browser, narrowServer, { width, height, locale, name: LONG_NAME });
+        assert.ok(
+          await narrow.page.evaluate<boolean>(`document.documentElement.scrollWidth <= window.innerWidth`),
+          `${label}: pas de défilement horizontal`,
+        );
+        await assertIntact(narrow.page, label, { fits: false, narrow: true });
+        await narrow.close();
+      }
+    }
+
     console.log('passport fit e2e OK');
   } finally {
     await browser.close();
     await server.close();
     await empty.close();
+    await narrowServer.close();
   }
 }
 
