@@ -1,5 +1,4 @@
 import { serve } from '@hono/node-server';
-import { FakeProvider } from '../mock/FakeProvider.ts';
 import { seedFakeFlights } from '../mock/seed.ts';
 import { loadAirports } from './airports.ts';
 import { createApp } from './app.ts';
@@ -9,9 +8,7 @@ import { type Config, ConfigError, loadConfig } from './config.ts';
 import { openDatabase } from './db/sqlite.ts';
 import { FlightRepo } from './flights/repo.ts';
 import { createLogger } from './logger.ts';
-import { AdsbdbLookup } from './lookup/adsbdb.ts';
-import { FakeLookup } from './lookup/fake.ts';
-import type { FlightLookup } from './lookup/types.ts';
+import { createRuntime } from './runtime.ts';
 
 async function main(): Promise<void> {
   let config: Config;
@@ -34,10 +31,7 @@ async function main(): Promise<void> {
   const store = new AuthStore(db);
   const airports = loadAirports();
   const repo = new FlightRepo(db, airports, Date.now);
-  const lookup: FlightLookup =
-    config.provider === 'fake'
-      ? new FakeLookup(new FakeProvider(), airports, Date.now)
-      : new AdsbdbLookup(db, airports);
+  const { lookup, tracker } = createRuntime({ provider: config.provider, db, airports, repo, logger });
   if (config.seedFake && config.provider === 'fake') {
     const seeded = await seedFakeFlights(repo, airports, new Date());
     if (seeded > 0) logger.info('fake_flights_seeded', { count: seeded });
@@ -67,7 +61,10 @@ async function main(): Promise<void> {
     }
   });
 
+  tracker.start();
+
   const shutdown = () => {
+    tracker.stop();
     server.close(() => {
       store.close();
       process.exit(0);

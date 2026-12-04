@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/server';
+import { vi } from 'vitest';
 import { FakeProvider } from '../src/mock/FakeProvider.ts';
 import { loadAirports } from '../src/server/airports.ts';
 import { createApp } from '../src/server/app.ts';
@@ -132,4 +134,40 @@ export function extractCookie(res: Response): string {
   const pair = setCookie.split(';')[0];
   if (!pair) throw new Error('expected cookie key=value');
   return pair;
+}
+
+/** Outbound URL templates documented in docs/PROVIDERS.md (`https://host/path/{param}` between backticks). */
+export function documentedUrlPatterns(): RegExp[] {
+  const doc = readFileSync(new URL('../docs/PROVIDERS.md', import.meta.url), 'utf8');
+  const section = doc.split('## Server allowlist')[1]?.split('\n## ')[0] ?? '';
+  return [...section.matchAll(/`(https:\/\/[^`\s]+)`/g)].map((m) => {
+    const escaped = (m[1] ?? '').replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+    return new RegExp(`^${escaped.replace(/\{[A-Za-z]+\}/g, '[A-Za-z0-9,]+')}$`);
+  });
+}
+
+export interface FetchTrap {
+  /** Every URL requested, with the injected clock at that moment. */
+  calls: Array<{ url: string; at: number }>;
+  /** URLs absent from docs/PROVIDERS.md: must stay empty (the code under test may swallow the thrown error). */
+  violations: string[];
+}
+
+/** Replaces the global fetch: undocumented URLs are recorded and rejected, the others get `respond`. */
+export function trapFetch(
+  respond: (url: URL) => Response | Promise<Response>,
+  clock: () => number = Date.now,
+): FetchTrap {
+  const patterns = documentedUrlPatterns();
+  const trap: FetchTrap = { calls: [], violations: [] };
+  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!patterns.some((re) => re.test(url))) {
+      trap.violations.push(url);
+      throw new Error(`undocumented outbound URL: ${url}`);
+    }
+    trap.calls.push({ url, at: clock() });
+    return respond(new URL(url));
+  });
+  return trap;
 }

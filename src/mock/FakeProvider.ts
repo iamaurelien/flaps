@@ -215,7 +215,8 @@ export class FakeProvider implements FlightProvider {
     );
     const onGround = p.phase === 'after';
     return {
-      observedAt: nowMs,
+      // A parked aircraft is reported as of its touch-down, like a feed that last saw it moving.
+      observedAt: onGround ? arr : nowMs,
       onGround,
       position: {
         lat: p.position[1],

@@ -68,7 +68,7 @@ describe('FlightRepo live position and tracking', () => {
     expect(env.repo.get(f.id)).toMatchObject({ status: 'landed', delayMinutes: 25 });
   });
 
-  it('listTrackable keeps unfinished flights near their window only', () => {
+  it('listTrackable keeps unfinished flights that reached their window', () => {
     const env = buildTestEnv();
     const ids = {
       soon: newFlight(env, 'AF1', 30, 'scheduled')?.id,
@@ -79,6 +79,7 @@ describe('FlightRepo live position and tracking', () => {
       cancelled: newFlight(env, 'AF6', 30, 'cancelled')?.id,
     };
     const got = env.repo.listTrackable(NOW_MS).map((f) => f.id);
-    expect(got).toEqual([ids.flying, ids.soon]);
+    // An active flight past its window stays listed until the tracker closes it out.
+    expect(got).toEqual([ids.over, ids.flying, ids.soon]);
   });
 });

@@ -145,13 +145,13 @@ export class FlightRepo {
     return this.#toFlight(row, live ? toLive(live) : null);
   }
 
-  /** Flights the tracker may poll: not finished, and roughly inside their window (precise check in `trackingWindow`). */
+  /** Flights the tracker looks at: unfinished, past the start of their window; an active flight stays until it is closed out. */
   listTrackable(nowMs: number): Flight[] {
     return this.#withLive(
       this.#db
         .prepare(
           `${SELECT} WHERE status IN ('scheduled', 'active') AND sched_dep - ? <= ?
-           AND sched_arr + MAX(delay_min, 0) * 60000 + ? >= ? ORDER BY sched_dep`,
+           AND (status = 'active' OR sched_arr + MAX(delay_min, 0) * 60000 + ? >= ?) ORDER BY sched_dep`,
         )
         .all(WINDOW_BEFORE_MS, nowMs, WINDOW_AFTER_MS, nowMs) as FlightRow[],
     );
