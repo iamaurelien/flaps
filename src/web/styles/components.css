@@ -944,6 +944,24 @@
   margin-top: var(--space-2);
 }
 
+/* Boarding pass import (J6): camera scan + raw text paste */
+.scan-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-control);
+  background: var(--flap-bg);
+  object-fit: cover;
+}
+
+.bcbp-input {
+  min-height: 104px;
+  resize: vertical;
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+  word-break: break-all;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .back-link:hover,
   .icon-btn:hover:not(:disabled),

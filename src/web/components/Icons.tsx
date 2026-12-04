@@ -76,6 +76,18 @@ export function SearchIcon() {
   );
 }
 
+export function ScanIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <path d="M4 8V5a1 1 0 0 1 1-1h3" />
+      <path d="M16 4h3a1 1 0 0 1 1 1v3" />
+      <path d="M20 16v3a1 1 0 0 1-1 1h-3" />
+      <path d="M8 20H5a1 1 0 0 1-1-1v-3" />
+      <path d="M4 12h16" />
+    </svg>
+  );
+}
+
 export function TrashIcon() {
   return (
     <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>

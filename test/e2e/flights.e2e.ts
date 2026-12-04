@@ -24,6 +24,14 @@ const NOW_ISO = '2026-06-15T12:00:00.000Z';
 const NOW_MS = Date.parse(NOW_ISO);
 const EXPECTED_UPCOMING = ['AF1234', 'LH400', 'UA57', 'AF1680', 'AF6204', 'NZ10', 'LX38'];
 const EXPECTED_PAST = ['BA303', 'AA1', 'IB6251', 'SQ322', 'QF9'];
+// IATA BCBP: AF 0834 CDG→JFK, day 166 (15 June when the clock is pinned to NOW), seat 012A, one leg.
+const BCBP_AF = 'M1DUPONT/JEAN MR      EABC123 CDGJFKAF 0834 166Y012A0042 100';
+// Fake Shape Detection API whose camera access is refused: the manual paste must remain the normal path.
+const FAKE_CAMERA_DENIED = `
+  class FakeDetector { async detect() { return []; } }
+  window.BarcodeDetector = FakeDetector;
+  navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('denied', 'NotAllowedError'); };
+`;
 
 interface TestServer {
   url: string;
@@ -210,6 +218,98 @@ async function main(): Promise<void> {
       process.stdout.write('PASS e2e: empty state, lookup error, add AF1234 & persistence (390x844)\n');
     } finally {
       await empty.close();
+    }
+
+    // 3. Boarding pass (J6): without BarcodeDetector only the paste path is offered; a pasted BCBP
+    //    pre-fills the add screen; a refused camera falls back to that same paste path.
+    const bcbp = await startTestServer(false);
+    try {
+      // The first SW install claims the page and triggers a reload (src/sw/register.ts), which would drop
+      // the in-memory prefill mid-test; offline behaviour is covered elsewhere, so the SW is blocked here.
+      const ctx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        reducedMotion: 'reduce',
+        serviceWorkers: 'block',
+      });
+      await ctx.addCookies([{ name: bcbp.cookieName, value: bcbp.cookieValue, url: bcbp.url }]);
+      const page = await ctx.newPage();
+      const pageErrors: string[] = [];
+      page.on('pageerror', (e) => pageErrors.push(e.message));
+      // Privacy: the PNR and the passenger name are decoded in the browser and must never be sent.
+      const sentToServer: string[] = [];
+      page.on('request', (req) => sentToServer.push(`${req.url()} ${req.postData() ?? ''}`));
+      await page.clock.setFixedTime(NOW_MS);
+
+      await page.goto(`${bcbp.url}/#/flights/new`, { waitUntil: 'networkidle' });
+      await page.getByRole('link', { name: 'Importer une carte d’embarquement' }).click();
+      await page.waitForSelector('#bcbp-text');
+      assert.equal(await page.getByRole('button', { name: 'Scanner la carte' }).count(), 0, 'no scan button');
+      assert.ok(
+        (await page.locator('.field-hint').first().textContent())?.includes('scan caméra n’est pas disponible'),
+      );
+      await assertNoHorizontalOverflow(page, 'boarding-pass');
+
+      await page.fill('#bcbp-text', 'AF0834 CDGJFK 15JUN26');
+      await page.getByRole('button', { name: 'Utiliser cette carte' }).click();
+      await page.waitForSelector('.field-error');
+      assert.ok(
+        (await page.locator('.field-error').textContent())?.includes('pas une carte d’embarquement'),
+        'typed error on invalid text',
+      );
+      assert.equal(await page.inputValue('#bcbp-text'), 'AF0834 CDGJFK 15JUN26', 'input kept after error');
+
+      await page.fill('#bcbp-text', BCBP_AF);
+      await page.getByRole('button', { name: 'Utiliser cette carte' }).click();
+      await page.waitForSelector('#flightNumber');
+      assert.equal(await page.inputValue('#flightNumber'), 'AF834');
+      assert.equal(await page.inputValue('#date'), '2026-06-15');
+      assert.equal(await page.inputValue('#origin'), 'CDG');
+      assert.equal(await page.inputValue('#destination'), 'JFK');
+      await page.waitForSelector('#origin-hint');
+      await page.waitForSelector('#destination-hint');
+      assert.equal(
+        await page.locator('.lookup-status--ok').textContent(),
+        'Carte d’embarquement lue : AF834 · CDG → JFK · lun. 15 juin · siège 012A',
+      );
+      await assertNoHorizontalOverflow(page, 'add-flight-prefilled');
+
+      // The prefill is a one-shot hand-off: leaving the add screen drops it.
+      await page.getByRole('link', { name: 'Retour aux vols' }).click();
+      await page.waitForSelector('.empty-state');
+      await page.getByRole('link', { name: 'Ajouter un vol' }).click();
+      await page.waitForSelector('#flightNumber');
+      assert.equal(await page.inputValue('#flightNumber'), '', 'prefill dropped');
+      assert.equal(await page.inputValue('#origin'), '');
+      assert.equal(await page.locator('.lookup-status').count(), 0, 'no stale notice');
+      assert.ok(sentToServer.length > 0, 'requests were observed');
+      for (const sent of sentToServer) {
+        assert.ok(!/ABC123|DUPONT/i.test(sent), `PNR or name sent to the server: ${sent}`);
+      }
+      assert.deepEqual(pageErrors, []);
+      await ctx.close();
+
+      const deniedCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        reducedMotion: 'reduce',
+        serviceWorkers: 'block',
+      });
+      await deniedCtx.addCookies([{ name: bcbp.cookieName, value: bcbp.cookieValue, url: bcbp.url }]);
+      const deniedPage = await deniedCtx.newPage();
+      await deniedPage.addInitScript(FAKE_CAMERA_DENIED);
+      await deniedPage.clock.setFixedTime(NOW_MS);
+      await deniedPage.goto(`${bcbp.url}/#/flights/bcbp`, { waitUntil: 'networkidle' });
+      await deniedPage.waitForSelector('#bcbp-text');
+      await deniedPage.getByRole('button', { name: 'Scanner la carte' }).click();
+      await deniedPage.waitForSelector('.field-hint:has-text("Accès à la caméra refusé")');
+      assert.equal(await deniedPage.locator('.scan-video').count(), 0, 'camera stopped after refusal');
+      await deniedPage.fill('#bcbp-text', BCBP_AF);
+      await deniedPage.getByRole('button', { name: 'Utiliser cette carte' }).click();
+      await deniedPage.waitForSelector('#flightNumber');
+      assert.equal(await deniedPage.inputValue('#flightNumber'), 'AF834', 'paste works after camera refusal');
+      await deniedCtx.close();
+      process.stdout.write('PASS e2e: boarding-pass paste pre-fills add screen, refused camera falls back (390x844)\n');
+    } finally {
+      await bcbp.close();
     }
   } finally {
     await browser.close();

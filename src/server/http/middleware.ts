@@ -40,7 +40,8 @@ export function securityHeaders(options: { hsts: boolean }): MiddlewareHandler<A
     c.header('Referrer-Policy', 'no-referrer');
     c.header('Cross-Origin-Opener-Policy', 'same-origin');
     c.header('Cross-Origin-Resource-Policy', 'same-origin');
-    c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    // camera=(self): boarding-pass scan (J6) uses getUserMedia on the same origin; nothing else is allowed.
+    c.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()');
     if (options.hsts) c.header('Strict-Transport-Security', 'max-age=31536000');
   };
 }
