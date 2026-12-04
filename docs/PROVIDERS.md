@@ -68,3 +68,9 @@ them from a folder given with `--from <dir>`, and never calls anything else:
   IANA time zone of the nearest city in the same country.
 
 Source URLs, SHA-256 of the downloaded files and licenses are recorded inside the generated JSON.
+
+## Natural Earth (continents de la carte du passeport)
+
+`node scripts/build-land.ts` (manuel, jamais en CI ni à l'exécution) télécharge une seule fois
+`https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_land.geojson`
+(Natural Earth, domaine public) pour régénérer `src/shared/landPath.ts`. Détails dans [LAND.md](LAND.md).
