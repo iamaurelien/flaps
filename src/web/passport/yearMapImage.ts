@@ -144,9 +144,9 @@ function paintDecor(
   }
   // rosettes dans l'angle haut-droit
   ctx.save();
-  ctx.translate(w - 10 * scale, 14 * scale);
+  ctx.translate(w - 4 * scale, 6 * scale);
   ctx.scale(scale * 1.5, scale * 1.5);
-  ctx.globalAlpha = 0.3;
+  ctx.globalAlpha = 0.2;
   ctx.lineWidth = 0.35;
   for (const r of ROSETTES) {
     ctx.strokeStyle = r.tone === 'gold' ? p.gold : p.teal;
