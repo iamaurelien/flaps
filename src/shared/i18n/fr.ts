@@ -6,6 +6,12 @@ export const fr = {
     skipToContent: 'Aller au contenu',
     updateAvailable: 'Mise à jour disponible',
     updateAction: 'Recharger',
+    description: 'Suivi de vols personnel auto-hébergé.',
+    pageTitle: (screen: string) => `${screen} — Flaps`,
+  },
+  format: {
+    duration: (hours: number, minutes: number) => `${hours} h ${String(minutes).padStart(2, '0')}`,
+    speedKt: (kt: string) => `${kt} kt`,
   },
   nav: {
     label: 'Navigation principale',
@@ -157,6 +163,8 @@ export const fr = {
     title: 'Globe',
     flapCode: 'GLOBE',
     mapLabel: 'Globe interactif des vols',
+    srSummary: (arcs: number, active: number) =>
+      `${arcs > 1 ? `${arcs} trajets` : `${arcs} trajet`} sur le globe${active > 0 ? `, dont ${active} en vol` : ''}. Utilisez le bouton Trajets pour parcourir la liste des vols au clavier.`,
     loading: 'Chargement du globe…',
     offlineBanner: 'Fond de carte indisponible hors ligne',
     contextLost: 'Globe en pause',
@@ -260,12 +268,20 @@ export const fr = {
     yearPrev: 'Année précédente',
     yearNext: 'Année suivante',
     mapLabel: (year: number) => `Carte des vols de ${year}`,
+    mapSummary: (year: number, flights: number, airports: number, distance: string) =>
+      `Carte des vols de ${year} : ${flights > 1 ? `${flights} vols` : `${flights} vol`}, ${airports > 1 ? `${airports} aéroports` : `${airports} aéroport`}, ${distance}.`,
     mapEmpty: 'Aucun vol cette année.',
     countriesHeading: 'Pays',
     airlinesHeading: 'Compagnies',
     airlineFlights: (n: number) => (n > 1 ? `${n} vols` : `${n} vol`),
     exportIcs: 'Exporter en iCal',
-    exportIcsLabel: (n: number) => `Télécharger le calendrier des ${n} vols au format iCal (.ics)`,
+    exportIcsFileName: 'flaps-vols.ics',
+    exportIcsLabel: (n: number) =>
+      n === 0
+        ? 'Télécharger le calendrier au format iCal (.ics)'
+        : n === 1
+          ? 'Télécharger le calendrier de 1 vol au format iCal (.ics)'
+          : `Télécharger le calendrier des ${n} vols au format iCal (.ics)`,
     shareMap: 'Partager la carte',
     shareBusy: 'Génération de l’image…',
     shareUnsupported: 'Le partage direct n’est pas disponible ici : l’image est téléchargée.',
@@ -287,6 +303,11 @@ export const fr = {
     themeSystem: 'Système',
     themeDark: 'Cockpit',
     themeLight: 'Clair',
+    languageSection: 'Langue',
+    languageGroupLabel: 'Langue de l’interface',
+    languageAuto: 'Auto',
+    languageFr: 'Français',
+    languageEs: 'Español',
     aboutSection: 'Application',
     versionLabel: 'Version',
     creditsSection: 'Crédits et licences',
@@ -331,4 +352,16 @@ export const fr = {
     divertedBody: (iata: string) => `Atterri à ${iata} (dérouté)`,
     delaySuffix: (minutes: number) => `Retard +${minutes} min`,
   },
-} as const;
+};
+
+type Widen<T> = T extends string
+  ? string
+  : T extends (...args: infer A) => infer R
+    ? (...args: A) => Widen<R>
+    : T extends readonly (infer U)[]
+      ? readonly Widen<U>[]
+      : T extends object
+        ? { readonly [K in keyof T]: Widen<T[K]> }
+        : T;
+
+export type Messages = Widen<typeof fr>;

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
-import { fr } from '../../shared/i18n/fr.ts';
+import type { LocalePreference, Messages } from '../../shared/i18n/index.ts';
 import type { MeResponse } from '../../shared/types.ts';
 import { SplitFlap } from '../components/SplitFlap.tsx';
+import { useLocale } from '../locale.ts';
 import { type BrowserPushState, disablePush, enablePush, loadPushState } from '../push.ts';
 import type { ThemePreference } from '../theme.ts';
 
@@ -15,14 +16,8 @@ export interface SettingsScreenProps {
   onLogout: () => Promise<void>;
 }
 
-const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
-  { value: 'system', label: fr.settings.themeSystem },
-  { value: 'dark', label: fr.settings.themeDark },
-  { value: 'light', label: fr.settings.themeLight },
-];
-
-function pushDisplay(push: BrowserPushState) {
-  const t = fr.settings.notifications;
+function pushDisplay(push: BrowserPushState, m: Messages) {
+  const t = m.settings.notifications;
   if (push.error) return { tone: 'cancelled', text: t.statusError, hint: t.hintError };
   if (!push.supported) return { tone: 'neutral', text: t.statusUnsupported, hint: t.hintUnsupported };
   if (!push.configured) return { tone: 'neutral', text: t.statusUnconfigured, hint: t.hintUnconfigured };
@@ -31,11 +26,11 @@ function pushDisplay(push: BrowserPushState) {
   return { tone: 'neutral', text: t.statusInactive, hint: null };
 }
 
-function NotificationsSection() {
+function NotificationsSection({ m }: { m: Messages }) {
   const [push, setPush] = useState<BrowserPushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const t = fr.settings.notifications;
+  const t = m.settings.notifications;
 
   useEffect(() => {
     let active = true;
@@ -46,7 +41,7 @@ function NotificationsSection() {
   }, []);
 
   if (!push) return null;
-  const { tone, text, hint } = pushDisplay(push);
+  const { tone, text, hint } = pushDisplay(push, m);
   const canAct = !push.error && push.supported && push.configured && push.permission !== 'denied';
   const label = busy
     ? push.subscribed
@@ -118,23 +113,35 @@ function NotificationsSection() {
 }
 
 export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: SettingsScreenProps) {
+  const { preference, m, setPreference } = useLocale();
+  const themeOptions: readonly { value: ThemePreference; label: string }[] = [
+    { value: 'system', label: m.settings.themeSystem },
+    { value: 'dark', label: m.settings.themeDark },
+    { value: 'light', label: m.settings.themeLight },
+  ];
+  const languageOptions: readonly { value: LocalePreference; label: string }[] = [
+    { value: 'auto', label: m.settings.languageAuto },
+    { value: 'fr', label: m.settings.languageFr },
+    { value: 'es', label: m.settings.languageEs },
+  ];
+
   return (
     <div class="stack">
       <header class="screen-header">
-        <h1 class="screen-title">{fr.settings.title}</h1>
-        <SplitFlap value={fr.settings.flapCode} length={8} size="sm" label={fr.settings.title} />
+        <h1 class="screen-title">{m.settings.title}</h1>
+        <SplitFlap value={m.settings.flapCode} length={m.settings.flapCode.length} size="sm" label={m.settings.title} />
       </header>
 
-      <section class="stack--tight" aria-label={fr.settings.accountSection}>
-        <h2 class="section-heading">{fr.settings.accountSection}</h2>
+      <section class="stack--tight" aria-label={m.settings.accountSection}>
+        <h2 class="section-heading">{m.settings.accountSection}</h2>
         <div class="sheet sheet--flush">
           <ul class="kv-list">
             <li class="kv-row">
-              <span class="kv-label">{fr.settings.userLabel}</span>
+              <span class="kv-label">{m.settings.userLabel}</span>
               <span class="kv-value">{me.user.displayName}</span>
             </li>
             <li class="kv-row">
-              <span class="kv-label">{fr.settings.providerLabel}</span>
+              <span class="kv-label">{m.settings.providerLabel}</span>
               <span class="kv-value mono" translate={false}>
                 {me.provider}
               </span>
@@ -143,11 +150,11 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
         </div>
       </section>
 
-      <section class="stack--tight" aria-label={fr.settings.appearanceSection}>
-        <h2 class="section-heading">{fr.settings.appearanceSection}</h2>
+      <section class="stack--tight" aria-label={m.settings.appearanceSection}>
+        <h2 class="section-heading">{m.settings.appearanceSection}</h2>
         <fieldset class="segmented">
-          <legend class="sr-only">{fr.settings.themeGroupLabel}</legend>
-          {THEME_OPTIONS.map((opt) => (
+          <legend class="sr-only">{m.settings.themeGroupLabel}</legend>
+          {themeOptions.map((opt) => (
             <label key={opt.value} class="segmented-option">
               <input
                 type="radio"
@@ -163,14 +170,34 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
         </fieldset>
       </section>
 
-      <NotificationsSection />
+      <section class="stack--tight" aria-label={m.settings.languageSection}>
+        <h2 class="section-heading">{m.settings.languageSection}</h2>
+        <fieldset class="segmented">
+          <legend class="sr-only">{m.settings.languageGroupLabel}</legend>
+          {languageOptions.map((opt) => (
+            <label key={opt.value} class="segmented-option">
+              <input
+                type="radio"
+                name="locale"
+                value={opt.value}
+                checked={preference === opt.value}
+                class="sr-only"
+                onChange={() => setPreference(opt.value)}
+              />
+              <span>{opt.label}</span>
+            </label>
+          ))}
+        </fieldset>
+      </section>
 
-      <section class="stack--tight" aria-label={fr.settings.aboutSection}>
-        <h2 class="section-heading">{fr.settings.aboutSection}</h2>
+      <NotificationsSection m={m} />
+
+      <section class="stack--tight" aria-label={m.settings.aboutSection}>
+        <h2 class="section-heading">{m.settings.aboutSection}</h2>
         <div class="sheet sheet--flush">
           <ul class="kv-list">
             <li class="kv-row">
-              <span class="kv-label">{fr.settings.versionLabel}</span>
+              <span class="kv-label">{m.settings.versionLabel}</span>
               <span class="kv-value mono" translate={false}>
                 v{__APP_VERSION__}
               </span>
@@ -179,11 +206,11 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
         </div>
       </section>
 
-      <section class="stack--tight" aria-label={fr.settings.creditsSection}>
-        <h2 class="section-heading">{fr.settings.creditsSection}</h2>
+      <section class="stack--tight" aria-label={m.settings.creditsSection}>
+        <h2 class="section-heading">{m.settings.creditsSection}</h2>
         <div class="sheet sheet--flush">
           <ul class="kv-list">
-            {fr.settings.credits.map((credit) => (
+            {m.settings.credits.map((credit) => (
               <li key={credit.name} class="kv-row">
                 <span class="kv-label">{credit.name}</span>
                 <span class="kv-value mono">{credit.license}</span>
@@ -194,7 +221,7 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
       </section>
 
       <button type="button" class="btn btn--secondary" disabled={busy} onClick={onLogout}>
-        {busy ? fr.settings.logoutBusy : fr.settings.logoutButton}
+        {busy ? m.settings.logoutBusy : m.settings.logoutButton}
       </button>
     </div>
   );

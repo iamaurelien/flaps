@@ -4,8 +4,10 @@ import './styles/base.css';
 import './styles/components.css';
 import { render } from 'preact';
 import { App } from './App.tsx';
+import { initLocale } from './locale.ts';
 import { initTheme } from './theme.ts';
 
+initLocale();
 initTheme();
 
 const root = document.getElementById('app');

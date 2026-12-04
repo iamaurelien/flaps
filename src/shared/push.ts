@@ -1,4 +1,4 @@
-import { fr } from './i18n/fr.ts';
+import { getMessages, type Locale } from './i18n/index.ts';
 import type { FlightStatus } from './types.ts';
 
 export type PushTransition = 'takeoff' | 'landing';
@@ -18,7 +18,7 @@ export interface DeclarativePushPayload {
     title: string;
     body: string;
     navigate: string;
-    lang: 'fr';
+    lang: Locale;
     tag: string;
     icon: string;
     mutable: false;
@@ -43,20 +43,22 @@ export function buildPushPayload(
   flight: PushFlightSnapshot,
   transition: PushTransition,
   origin: string,
+  locale: Locale = 'fr',
 ): DeclarativePushPayload {
+  const pushText = getMessages(locale).push;
   const base = origin.replace(/\/+$/, '');
   const [dep, arr] = [flight.originIata.trim().toUpperCase(), flight.destinationIata.trim().toUpperCase()];
   const div = flight.divertedToIata?.trim().toUpperCase() || null;
   const line =
-    transition === 'takeoff' ? fr.push.takeoffBody : div ? fr.push.divertedBody(div) : fr.push.landingBody(arr);
+    transition === 'takeoff' ? pushText.takeoffBody : div ? pushText.divertedBody(div) : pushText.landingBody(arr);
   const delay = Number.isFinite(flight.delayMinutes) && flight.delayMinutes > 0 ? Math.round(flight.delayMinutes) : 0;
   return {
     web_push: 8030,
     notification: {
       title: `${flight.flightNumber.trim().toUpperCase()} · ${dep} → ${arr}`,
-      body: delay > 0 ? `${line} · ${fr.push.delaySuffix(delay)}` : line,
+      body: delay > 0 ? `${line} · ${pushText.delaySuffix(delay)}` : line,
       navigate: `${base}/#/flights/${encodeURIComponent(flight.id)}`,
-      lang: 'fr',
+      lang: locale,
       tag: `flaps:${flight.id}:${transition}`,
       icon: `${base}/icons/icon-192.png`,
       mutable: false,
@@ -89,7 +91,7 @@ export function parseDeclarativePushPayload(raw: unknown, allowedOrigin: string)
       title: n.title,
       body: typeof n.body === 'string' ? n.body : '',
       navigate: resolveSameOriginNavigateUrl(n.navigate ?? rec.navigate, origin),
-      lang: 'fr',
+      lang: n.lang === 'es' ? 'es' : 'fr',
       tag: typeof n.tag === 'string' && n.tag ? n.tag : 'flaps:flight',
       icon: resolveSameOriginNavigateUrl(n.icon, origin, '/icons/icon-192.png'),
       mutable: false,

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { WeatherObs } from '../src/shared/weather.ts';
 import {
+  flightStatusDisplay,
   formatAltitudeFt,
   formatClockTime,
   formatDelay,
+  formatDistanceKm,
+  formatDurationMs,
+  formatLocalDateHeading,
   formatObservedUtc,
+  formatSpeedKt,
   formatWeather,
   liveNote,
 } from '../src/web/format.ts';
@@ -57,5 +62,62 @@ describe('sheet formatters', () => {
     expect(formatClockTime(Date.UTC(2026, 5, 15, 12, 5))).toMatch(/^\d{2}:\d{2}$/);
     expect(formatClockTime(Number.NaN)).toBe('—');
     expect(formatObservedUtc('2026-06-15T14:50:00.000Z')).toBe('14:50');
+    expect(formatSpeedKt(485, 'fr')).toBe('485 kt');
+  });
+
+  it('localizes dates, numbers, durations, weather and statuses in Spanish', () => {
+    expect(formatLocalDateHeading('2026-06-15', 'es')).toMatch(/junio/i);
+    expect(formatDurationMs(8 * 3_600_000 + 5 * 60_000, 'es')).toBe('8 h 05 min');
+    expect(formatDistanceKm(5834, 'es')).toMatch(/^5[.\s]?834 km$/);
+    expect(formatAltitudeFt(36_000, 'es')).toMatch(/^36[.\s]?000 ft$/);
+    expect(formatDelay(0, 'es')).toBe('A tiempo');
+    expect(liveNote('adsblol', 'es')).toContain('adsb.lol');
+    expect(liveNote('fake', 'es')).toContain('simulada');
+    expect(formatWeather(obs({ phenomenon: 'rain', gustKt: 21.2, windDirDeg: 90 }), 'es')).toBe(
+      'Lluvia · viento 090° 12 kt, rach. 21 · 18 °C',
+    );
+    expect(
+      flightStatusDisplay(
+        {
+          id: '1',
+          flightNumber: 'IB6251',
+          flightDate: '2026-06-15',
+          airline: { iata: 'IB', name: 'Iberia' },
+          origin: {
+            iata: 'MAD',
+            icao: 'LEMD',
+            name: 'Barajas',
+            city: 'Madrid',
+            country: 'ES',
+            lat: 40.47,
+            lon: -3.56,
+            tz: 'Europe/Madrid',
+          },
+          destination: {
+            iata: 'JFK',
+            icao: 'KJFK',
+            name: 'JFK',
+            city: 'New York',
+            country: 'US',
+            lat: 40.64,
+            lon: -73.78,
+            tz: 'America/New_York',
+          },
+          divertedTo: null,
+          scheduledDeparture: '2026-06-15T10:00:00Z',
+          scheduledArrival: '2026-06-15T18:00:00Z',
+          actualDeparture: null,
+          actualArrival: null,
+          arrivalDayOffset: 0,
+          distanceKm: 5761,
+          status: 'scheduled',
+          delayMinutes: 25,
+          tripId: null,
+          source: 'manual',
+          live: null,
+        },
+        'es',
+      ),
+    ).toEqual({ label: 'Retraso +25 min', tone: 'delayed' });
   });
 });

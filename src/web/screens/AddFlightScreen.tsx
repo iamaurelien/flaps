@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AirportRef, DayOffset, Flight, FlightInput, RouteLookup } from '../../shared/flights.ts';
 import { haversineKm } from '../../shared/geo.ts';
-import { fr } from '../../shared/i18n/fr.ts';
 import { inferArrival, zonedToUtc } from '../../shared/time.ts';
 import { isFlightDate, isIata, isTime, parseFlightNumber } from '../../shared/validate.ts';
 import { ApiError, getJson, postJson } from '../api.ts';
@@ -13,6 +12,7 @@ import {
   formatLocalDateHeading,
   formatUtcOffset,
 } from '../format.ts';
+import { useLocale } from '../locale.ts';
 import { routeHref } from '../router.ts';
 
 /** Fields pre-filled from a boarding pass. Held in memory by the App only, never persisted. */
@@ -79,6 +79,8 @@ function AirportField({ id, label, placeholder, value, resolved, error, dateMs, 
 
   const hintId = `${id}-hint`;
   const errId = `${id}-error`;
+  const listId = `${id}-suggestions`;
+  const hasOpenList = open && suggestions.length > 0;
   const describedBy = [resolved ? hintId : '', error ? errId : ''].filter(Boolean).join(' ') || undefined;
 
   return (
@@ -90,6 +92,8 @@ function AirportField({ id, label, placeholder, value, resolved, error, dateMs, 
         id={id}
         name={id}
         type="text"
+        role="combobox"
+        aria-autocomplete="list"
         class="field-input mono"
         value={value}
         placeholder={placeholder}
@@ -98,12 +102,20 @@ function AirportField({ id, label, placeholder, value, resolved, error, dateMs, 
         spellcheck={false}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}
+        aria-expanded={hasOpenList}
+        aria-controls={hasOpenList ? listId : undefined}
         onInput={(e) => {
           const next = (e.currentTarget as HTMLInputElement).value;
           onChange(next, resolved && next.trim().toUpperCase() === resolved.iata ? resolved : null);
         }}
         onFocus={() => {
           if (suggestions.length > 0) setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && open) {
+            e.preventDefault();
+            setOpen(false);
+          }
         }}
       />
       {resolved && (
@@ -119,8 +131,8 @@ function AirportField({ id, label, placeholder, value, resolved, error, dateMs, 
           {error}
         </p>
       )}
-      {open && suggestions.length > 0 && (
-        <ul class="airport-suggestions" aria-label={label}>
+      {hasOpenList && (
+        <ul id={listId} class="airport-suggestions" aria-label={label}>
           {suggestions.map((a) => (
             <li key={a.iata}>
               <button
@@ -162,6 +174,7 @@ function shiftIsoDate(isoDate: string, days: number): string {
 }
 
 export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps) {
+  const { locale, m } = useLocale();
   const [flightNumber, setFlightNumber] = useState(prefill?.flightNumber ?? '');
   const [date, setDate] = useState(prefill?.date ?? defaultDate());
   const [originInput, setOriginInput] = useState(prefill?.origin ?? '');
@@ -189,24 +202,24 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
     if (!originRef || !destRef || originRef.iata === destRef.iata) return null;
     if (!isFlightDate(date) || !isTime(depTime) || !isTime(arrTime)) return null;
     const dep = zonedToUtc(date, depTime, originRef.tz);
-    if (!dep.ok) return { error: fr.addFlight.errors.nonexistentLocalTime };
+    if (!dep.ok) return { error: m.addFlight.errors.nonexistentLocalTime };
     const arr = inferArrival(dep.utcMs, date, arrTime, destRef.tz, dayOffset === 'auto' ? undefined : dayOffset);
     if (!arr.ok) {
       return {
         error:
           arr.error === 'nonexistent_local_time'
-            ? fr.addFlight.errors.nonexistentLocalTime
-            : fr.addFlight.errors.invalidDuration,
+            ? m.addFlight.errors.nonexistentLocalTime
+            : m.addFlight.errors.invalidDuration,
       };
     }
     const km = haversineKm(originRef.lat, originRef.lon, destRef.lat, destRef.lon);
-    const arrDateStr = formatLocalDateHeading(shiftIsoDate(date, arr.dayOffset));
+    const arrDateStr = formatLocalDateHeading(shiftIsoDate(date, arr.dayOffset), locale);
     const offsetBadge = formatDayOffsetBadge(arr.dayOffset);
-    const durStr = formatDurationMs(arr.utcMs - dep.utcMs);
+    const durStr = formatDurationMs(arr.utcMs - dep.utcMs, locale);
     return {
-      text: `${fr.addFlight.previewArrivalPrefix} ${arrDateStr}${offsetBadge ? ` (${offsetBadge})` : ''} · ${durStr} · ${formatDistanceKm(km)}`,
+      text: `${m.addFlight.previewArrivalPrefix} ${arrDateStr}${offsetBadge ? ` (${offsetBadge})` : ''} · ${durStr} · ${formatDistanceKm(km, locale)}`,
     };
-  }, [originRef, destRef, date, depTime, arrTime, dayOffset]);
+  }, [originRef, destRef, date, depTime, arrTime, dayOffset, locale, m]);
 
   function focusFirstInvalid(errors: FieldErrorMap): void {
     const order: FieldKey[] = ['flightNumber', 'date', 'origin', 'destination', 'departureTime', 'arrivalTime'];
@@ -219,7 +232,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
   async function handleLookup(): Promise<void> {
     const parsed = parseFlightNumber(flightNumber);
     if (!parsed) {
-      const next = { ...fieldErrors, flightNumber: fr.addFlight.errors.flightNumber };
+      const next = { ...fieldErrors, flightNumber: m.addFlight.errors.flightNumber };
       setFieldErrors(next);
       focusFirstInvalid(next);
       return;
@@ -240,13 +253,13 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
       }
       setLookupStatus({
         tone: 'ok',
-        text: fr.addFlight.lookupFound(route.origin?.iata ?? '—', route.destination?.iata ?? '—', route.airline.name),
+        text: m.addFlight.lookupFound(route.origin?.iata ?? '—', route.destination?.iata ?? '—', route.airline.name),
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        setLookupStatus({ tone: 'neutral', text: fr.addFlight.lookupNotFound });
+        setLookupStatus({ tone: 'neutral', text: m.addFlight.lookupNotFound });
       } else {
-        setLookupStatus({ tone: 'neutral', text: fr.addFlight.lookupUnavailable });
+        setLookupStatus({ tone: 'neutral', text: m.addFlight.lookupUnavailable });
       }
     } finally {
       setLookupBusy(false);
@@ -262,13 +275,13 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
     const destCode = (destRef?.iata ?? destInput.trim()).toUpperCase();
 
     const errors: Partial<Record<FieldKey, string>> = {};
-    if (!parsedNum) errors.flightNumber = fr.addFlight.errors.flightNumber;
-    if (!isFlightDate(date)) errors.date = fr.addFlight.errors.date;
-    if (!isIata(originCode)) errors.origin = fr.addFlight.errors.origin;
-    if (!isIata(destCode)) errors.destination = fr.addFlight.errors.destination;
-    else if (originCode === destCode) errors.destination = fr.addFlight.errors.sameAsOrigin;
-    if (!isTime(depTime)) errors.departureTime = fr.addFlight.errors.departureTime;
-    if (!isTime(arrTime)) errors.arrivalTime = fr.addFlight.errors.arrivalTime;
+    if (!parsedNum) errors.flightNumber = m.addFlight.errors.flightNumber;
+    if (!isFlightDate(date)) errors.date = m.addFlight.errors.date;
+    if (!isIata(originCode)) errors.origin = m.addFlight.errors.origin;
+    if (!isIata(destCode)) errors.destination = m.addFlight.errors.destination;
+    else if (originCode === destCode) errors.destination = m.addFlight.errors.sameAsOrigin;
+    if (!isTime(depTime)) errors.departureTime = m.addFlight.errors.departureTime;
+    if (!isTime(arrTime)) errors.arrivalTime = m.addFlight.errors.arrivalTime;
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
@@ -293,31 +306,31 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'duplicate') {
-          setFormError(fr.addFlight.errors.duplicate);
+          setFormError(m.addFlight.errors.duplicate);
         } else if (err.code === 'nonexistent_local_time') {
           const next: Partial<Record<FieldKey, string>> = {};
-          if (err.fields?.departureTime) next.departureTime = fr.addFlight.errors.nonexistentLocalTime;
-          if (err.fields?.arrivalTime) next.arrivalTime = fr.addFlight.errors.nonexistentLocalTime;
+          if (err.fields?.departureTime) next.departureTime = m.addFlight.errors.nonexistentLocalTime;
+          if (err.fields?.arrivalTime) next.arrivalTime = m.addFlight.errors.nonexistentLocalTime;
           setFieldErrors(next);
-          setFormError(fr.addFlight.errors.nonexistentLocalTime);
+          setFormError(m.addFlight.errors.nonexistentLocalTime);
           focusFirstInvalid(next);
         } else if (err.code === 'invalid_duration') {
-          const next = { arrivalTime: fr.addFlight.errors.invalidDuration };
+          const next = { arrivalTime: m.addFlight.errors.invalidDuration };
           setFieldErrors(next);
-          setFormError(fr.addFlight.errors.invalidDuration);
+          setFormError(m.addFlight.errors.invalidDuration);
           focusFirstInvalid(next);
         } else if (err.code === 'unknown_airport') {
           const next: Partial<Record<FieldKey, string>> = {};
-          if (err.fields?.origin) next.origin = fr.addFlight.errors.unknownAirport;
-          if (err.fields?.destination) next.destination = fr.addFlight.errors.unknownAirport;
+          if (err.fields?.origin) next.origin = m.addFlight.errors.unknownAirport;
+          if (err.fields?.destination) next.destination = m.addFlight.errors.unknownAirport;
           setFieldErrors(next);
-          setFormError(fr.addFlight.errors.unknownAirport);
+          setFormError(m.addFlight.errors.unknownAirport);
           focusFirstInvalid(next);
         } else {
-          setFormError(fr.addFlight.errors.generic);
+          setFormError(m.addFlight.errors.generic);
         }
       } else {
-        setFormError(fr.addFlight.errors.generic);
+        setFormError(m.addFlight.errors.generic);
       }
     } finally {
       setSubmitBusy(false);
@@ -327,10 +340,10 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
   return (
     <div class="stack">
       <header class="screen-header">
-        <a href={routeHref('flights')} class="back-link" aria-label={fr.addFlight.backLabel}>
+        <a href={routeHref('flights')} class="back-link" aria-label={m.addFlight.backLabel}>
           <BackIcon />
         </a>
-        <h1 class="screen-title screen-title--grow">{fr.addFlight.title}</h1>
+        <h1 class="screen-title screen-title--grow">{m.addFlight.title}</h1>
       </header>
 
       <form ref={formRef} class="stack" onSubmit={handleSubmit} noValidate>
@@ -344,7 +357,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
           <div class="field-grid field-grid--date">
             <div class="field">
               <label class="field-label" for="flightNumber">
-                {fr.addFlight.flightNumberLabel}
+                {m.addFlight.flightNumberLabel}
               </label>
               <input
                 id="flightNumber"
@@ -352,7 +365,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
                 type="text"
                 class="field-input mono"
                 value={flightNumber}
-                placeholder={fr.addFlight.flightNumberPlaceholder}
+                placeholder={m.addFlight.flightNumberPlaceholder}
                 autoCapitalize="characters"
                 autoComplete="off"
                 enterKeyHint="search"
@@ -373,7 +386,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
 
             <div class="field">
               <label class="field-label" for="date">
-                {fr.addFlight.dateLabel}
+                {m.addFlight.dateLabel}
               </label>
               <input
                 id="date"
@@ -403,7 +416,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
             onClick={() => void handleLookup()}
           >
             <SearchIcon />
-            <span>{lookupBusy ? fr.addFlight.lookupBusy : fr.addFlight.lookupButton}</span>
+            <span>{lookupBusy ? m.addFlight.lookupBusy : m.addFlight.lookupButton}</span>
           </button>
 
           {lookupStatus && (
@@ -420,15 +433,15 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
 
           <a href={routeHref('flights-bcbp')} class="btn btn--secondary">
             <ScanIcon />
-            <span>{fr.addFlight.importButton}</span>
+            <span>{m.addFlight.importButton}</span>
           </a>
         </section>
 
         <section class="sheet">
           <AirportField
             id="origin"
-            label={fr.addFlight.originLabel}
-            placeholder={fr.addFlight.originPlaceholder}
+            label={m.addFlight.originLabel}
+            placeholder={m.addFlight.originPlaceholder}
             value={originInput}
             resolved={originRef}
             error={fieldErrors.origin}
@@ -442,8 +455,8 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
 
           <AirportField
             id="destination"
-            label={fr.addFlight.destinationLabel}
-            placeholder={fr.addFlight.destinationPlaceholder}
+            label={m.addFlight.destinationLabel}
+            placeholder={m.addFlight.destinationPlaceholder}
             value={destInput}
             resolved={destRef}
             error={fieldErrors.destination}
@@ -458,7 +471,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
           <div class="field-grid">
             <div class="field">
               <label class="field-label" for="departureTime">
-                {fr.addFlight.departureTimeLabel(originRef?.iata ?? null)}
+                {m.addFlight.departureTimeLabel(originRef?.iata ?? null)}
               </label>
               <input
                 id="departureTime"
@@ -482,7 +495,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
 
             <div class="field">
               <label class="field-label" for="arrivalTime">
-                {fr.addFlight.arrivalTimeLabel(destRef?.iata ?? null)}
+                {m.addFlight.arrivalTimeLabel(destRef?.iata ?? null)}
               </label>
               <input
                 id="arrivalTime"
@@ -513,8 +526,8 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
 
           <details class="offset-details">
             <summary class="offset-summary">
-              {fr.addFlight.dayOffsetSummary} (
-              {dayOffset === 'auto' ? fr.addFlight.dayOffsetAuto : formatDayOffsetBadge(dayOffset) || '0'})
+              {m.addFlight.dayOffsetSummary} (
+              {dayOffset === 'auto' ? m.addFlight.dayOffsetAuto : formatDayOffsetBadge(dayOffset) || '0'})
             </summary>
             <div class="offset-options">
               {(['auto', -1, 0, 1, 2] as const).map((opt) => (
@@ -526,8 +539,8 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
                   onClick={() => setDayOffset(opt)}
                 >
                   {opt === 'auto'
-                    ? fr.addFlight.dayOffsetAuto
-                    : fr.addFlight.dayOffsetOptions[String(opt) as '-1' | '0' | '1' | '2']}
+                    ? m.addFlight.dayOffsetAuto
+                    : m.addFlight.dayOffsetOptions[String(opt) as '-1' | '0' | '1' | '2']}
                 </button>
               ))}
             </div>
@@ -535,7 +548,7 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
         </section>
 
         <button type="submit" class="btn btn--primary" disabled={submitBusy}>
-          {submitBusy ? fr.addFlight.submitBusy : fr.addFlight.submitButton}
+          {submitBusy ? m.addFlight.submitBusy : m.addFlight.submitButton}
         </button>
       </form>
     </div>

@@ -1,6 +1,7 @@
 import type { FlightStatus, LivePosition } from './flights.ts';
 import { haversineKm } from './geo.ts';
 import { cross, dot, fromUnitVec, type LonLat, norm, toUnitVec } from './geodesic.ts';
+import type { Locale } from './i18n/index.ts';
 import { isLiveFresh } from './tracking.ts';
 
 interface Point {
@@ -159,7 +160,8 @@ export function withLivePosition(flight: ProgressFlight, progress: FlightProgres
   };
 }
 
-/** Whole-percent label shared by the sheet and the tests ("32 %"), narrow no-break space like `fr-FR`. */
-export function formatProgressPercent(fraction: number): string {
-  return `${Math.round(fraction * 100)}\u202F%`;
+/** Whole-percent label shared by the sheet and the tests ("32 %"), localized narrow/regular no-break space. */
+export function formatProgressPercent(fraction: number, locale: Locale = 'fr'): string {
+  const sep = locale === 'es' ? '\u00A0' : '\u202F';
+  return `${Math.round(fraction * 100)}${sep}%`;
 }

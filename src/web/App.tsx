@@ -6,11 +6,11 @@ import {
 } from '@simplewebauthn/browser';
 import { useEffect, useState } from 'preact/hooks';
 import type { Flight } from '../shared/flights.ts';
-import { fr } from '../shared/i18n/fr.ts';
 import type { AuthStatus, MeResponse } from '../shared/types.ts';
 import { registerServiceWorker, type SwUpdateHandle } from '../sw/register.ts';
 import { getJson, postJson } from './api.ts';
 import { TabBar } from './components/TabBar.tsx';
+import { getActiveMessages, useLocale } from './locale.ts';
 import { navigate, useFlightFocusId, useRoute } from './router.ts';
 import { type AddFlightPrefill, AddFlightScreen } from './screens/AddFlightScreen.tsx';
 import { AuthScreen } from './screens/AuthScreen.tsx';
@@ -22,6 +22,7 @@ import { SettingsScreen } from './screens/SettingsScreen.tsx';
 import { getStoredTheme, setThemePreference, type ThemePreference } from './theme.ts';
 
 export function App() {
+  const { m } = useLocale();
   const route = useRoute();
   const focusedFlightId = useFlightFocusId();
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -55,8 +56,27 @@ export function App() {
   }
 
   useEffect(() => {
-    refresh().catch(() => setError(fr.auth.errorLoad));
+    refresh().catch(() => setError(getActiveMessages().auth.errorLoad));
   }, []);
+
+  useEffect(() => {
+    const map = {
+      flights: m.flights.title,
+      'flights-new': m.addFlight.title,
+      'flights-bcbp': m.boardingPass.title,
+      globe: m.globe.title,
+      passport: m.passport.title,
+      settings: m.settings.title,
+    };
+    const title = !status
+      ? ''
+      : !status.authenticated || !me
+        ? status.initialized
+          ? m.auth.loginTitle
+          : m.auth.setupTitle
+        : map[route];
+    document.title = title ? m.app.pageTitle(title) : m.app.name;
+  }, [status, me, route, m]);
 
   async function handleRegister(token: string, displayName: string): Promise<void> {
     setBusy(true);
@@ -70,7 +90,7 @@ export function App() {
       await postJson('/api/auth/register/verify', { challengeId, response });
       await refresh();
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : fr.auth.errorRegister);
+      setError(err instanceof Error && err.message ? err.message : m.auth.errorRegister);
     } finally {
       setBusy(false);
     }
@@ -88,7 +108,7 @@ export function App() {
       await postJson('/api/auth/login/verify', { challengeId, response });
       await refresh();
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : fr.auth.errorLogin);
+      setError(err instanceof Error && err.message ? err.message : m.auth.errorLogin);
     } finally {
       setBusy(false);
     }
@@ -101,7 +121,7 @@ export function App() {
       await postJson('/api/auth/logout', {});
       await refresh();
     } catch {
-      setError(fr.auth.errorLogout);
+      setError(m.auth.errorLogout);
     } finally {
       setBusy(false);
     }
@@ -128,7 +148,7 @@ export function App() {
         <div class="sheet" role="status" aria-live="polite">
           <div class="skeleton-block skeleton-block--short" />
           <div class="skeleton-block skeleton-block--wide" />
-          <span class="sr-only">{fr.app.loading}</span>
+          <span class="sr-only">{m.app.loading}</span>
         </div>
         {error && (
           <p class="notice-error" role="alert">
@@ -154,14 +174,14 @@ export function App() {
   return (
     <>
       <button type="button" class="skip-link" onClick={() => document.getElementById('main-content')?.focus()}>
-        {fr.app.skipToContent}
+        {m.app.skipToContent}
       </button>
       <main id="main-content" class={route === 'globe' ? 'app-shell app-shell--bleed' : 'app-shell'} tabIndex={-1}>
         {swUpdate && (
           <div class="update-banner" role="status" aria-live="polite">
-            <span class="update-banner-text">{fr.app.updateAvailable}</span>
+            <span class="update-banner-text">{m.app.updateAvailable}</span>
             <button type="button" class="btn btn--primary update-banner-btn" onClick={() => swUpdate.applyUpdate()}>
-              {fr.app.updateAction}
+              {m.app.updateAction}
             </button>
           </div>
         )}

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import type { FlightList } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
+import { formatRegionName } from '../../shared/i18n/index.ts';
 import { computePassportStats } from '../../shared/passport.ts';
 import { buildYearMap, graticuleLines, MAP_HEIGHT, MAP_WIDTH, type MapPoint } from '../../shared/passportMap.ts';
 import { getJson } from '../api.ts';
 import { CalendarIcon, ShareIcon } from '../components/Icons.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import { formatDistanceKm, formatDurationMs } from '../format.ts';
+import { getActiveMessages, useLocale } from '../locale.ts';
 import { renderYearMapPng } from '../passport/yearMapImage.ts';
 
 /** Étiquettes IATA seulement si la carte reste lisible. */
@@ -14,6 +15,7 @@ const MAX_LABELS = 30;
 const pointsAttr = (segment: MapPoint[]): string => segment.map((p) => `${p.x},${p.y}`).join(' ');
 
 export function PassportScreen() {
+  const { locale, m } = useLocale();
   const [data, setData] = useState<FlightList | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +29,7 @@ export function PassportScreen() {
     try {
       setData(await getJson<FlightList>('/api/flights'));
     } catch {
-      setError(fr.passport.errorLoad);
+      setError(getActiveMessages().passport.errorLoad);
     } finally {
       setLoading(false);
     }
@@ -49,17 +51,18 @@ export function PassportScreen() {
     setSharing(true);
     setShareNote(null);
     try {
+      const distLabel = formatDistanceKm(yearMap.totalKm, locale);
       const blob = await renderYearMapPng(yearMap, {
-        title: fr.passport.shareTitle(year),
-        subtitle: formatDistanceKm(yearMap.totalKm),
+        title: m.passport.shareTitle(year),
+        subtitle: distLabel,
       });
-      const file = new File([blob], fr.passport.shareFileName(year), { type: 'image/png' });
+      const file = new File([blob], m.passport.shareFileName(year), { type: 'image/png' });
       const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
       if (typeof navigator.share === 'function' && nav.canShare?.({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: fr.passport.shareTitle(year),
-          text: fr.passport.shareText(year, formatDistanceKm(yearMap.totalKm)),
+          title: m.passport.shareTitle(year),
+          text: m.passport.shareText(year, distLabel),
         });
       } else {
         const url = URL.createObjectURL(blob);
@@ -69,52 +72,47 @@ export function PassportScreen() {
         a.click();
         // révoqué plus tard : Safari peut annuler le téléchargement si l'URL est révoquée tout de suite
         window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-        setShareNote(fr.passport.shareUnsupported);
+        setShareNote(m.passport.shareUnsupported);
       }
     } catch (err) {
       // l'utilisateur a fermé la feuille de partage : pas une erreur
       if (err instanceof Error && err.name === 'AbortError') return;
-      setError(fr.passport.shareError);
+      setError(m.passport.shareError);
     } finally {
       setSharing(false);
     }
   }
 
   const statCells = [
-    [formatDistanceKm(stats.totalKm), fr.passport.statDistance],
-    [formatDurationMs(stats.flightMs), fr.passport.statHours],
-    [String(stats.countries.length), fr.passport.statCountries],
-    [String(stats.airlines.length), fr.passport.statAirlines],
+    [formatDistanceKm(stats.totalKm, locale), m.passport.statDistance],
+    [formatDurationMs(stats.flightMs, locale), m.passport.statHours],
+    [String(stats.countries.length), m.passport.statCountries],
+    [String(stats.airlines.length), m.passport.statAirlines],
   ] as const;
 
   return (
     <div class="stack">
       <header class="screen-header">
-        <h1 class="screen-title">{fr.passport.title}</h1>
+        <h1 class="screen-title">{m.passport.title}</h1>
         <a
           href="/api/passport.ics"
-          download="flaps-vols.ics"
+          download={m.passport.exportIcsFileName}
           class="btn btn--secondary btn--compact"
-          aria-label={fr.passport.exportIcsLabel(flights.length)}
+          aria-label={m.passport.exportIcsLabel(flights.length)}
         >
           <CalendarIcon />
-          <span>{fr.passport.exportIcs}</span>
+          <span>{m.passport.exportIcs}</span>
         </a>
       </header>
 
       <div class="board-strip">
-        <SplitFlap
-          value={fr.passport.flapCode}
-          length={fr.passport.flapCode.length}
-          size="md"
-          label={fr.passport.title}
-        />
+        <SplitFlap value={m.passport.flapCode} length={m.passport.flapCode.length} size="md" label={m.passport.title} />
         <SplitFlap
           value={String(Math.min(stats.flightCount, 99)).padStart(2, '0')}
           length={2}
           size="md"
           align="right"
-          label={fr.passport.flapCountLabel(stats.flightCount)}
+          label={m.passport.flapCountLabel(stats.flightCount)}
         />
       </div>
 
@@ -122,38 +120,36 @@ export function PassportScreen() {
         <div class="notice-error notice-error--action" role="alert">
           <span>{error}</span>
           <button type="button" class="btn btn--secondary btn--compact" onClick={() => void load()}>
-            {fr.passport.retry}
+            {m.passport.retry}
           </button>
         </div>
       )}
 
       {loading && !data ? (
         <div class="sheet" aria-busy="true" role="status" aria-live="polite">
-          <span class="sr-only">{fr.app.loading}</span>
+          <span class="sr-only">{m.app.loading}</span>
         </div>
       ) : flights.length === 0 ? (
         <section class="sheet empty-state">
-          <h2 class="sheet-title">{fr.passport.emptyTitle}</h2>
-          <p class="body-muted">{fr.passport.emptyBody}</p>
+          <h2 class="sheet-title">{m.passport.emptyTitle}</h2>
+          <p class="body-muted">{m.passport.emptyBody}</p>
         </section>
       ) : (
         <>
           <dl class="passport-stats">
             {statCells.map(([value, label]) => (
               <div class="stat-cell" key={label}>
+                <dt class="stat-label">{label}</dt>
                 <dd class="stat-value mono" translate={false}>
                   {value}
                 </dd>
-                <dt class="stat-label">{label}</dt>
               </div>
             ))}
           </dl>
 
-          {stats.activeCount > 0 && <p class="body-muted">{fr.passport.activeNote(stats.activeCount)}</p>}
-          {stats.cancelledCount > 0 && <p class="body-muted">{fr.passport.cancelledNote(stats.cancelledCount)}</p>}
-          {stats.unlocalizedCount > 0 && (
-            <p class="body-muted">{fr.passport.unlocalizedNote(stats.unlocalizedCount)}</p>
-          )}
+          {stats.activeCount > 0 && <p class="body-muted">{m.passport.activeNote(stats.activeCount)}</p>}
+          {stats.cancelledCount > 0 && <p class="body-muted">{m.passport.cancelledNote(stats.cancelledCount)}</p>}
+          {stats.unlocalizedCount > 0 && <p class="body-muted">{m.passport.unlocalizedNote(stats.unlocalizedCount)}</p>}
 
           <section class="sheet" aria-labelledby="passport-year-heading">
             <div class="year-nav">
@@ -162,7 +158,7 @@ export function PassportScreen() {
                 class="btn btn--secondary year-nav-btn"
                 onClick={() => setYearIndex(Math.max(0, clampedIndex - 1))}
                 disabled={clampedIndex <= 0}
-                aria-label={fr.passport.yearPrev}
+                aria-label={m.passport.yearPrev}
               >
                 ←
               </button>
@@ -174,20 +170,29 @@ export function PassportScreen() {
                 class="btn btn--secondary year-nav-btn"
                 onClick={() => setYearIndex(Math.min(years.length - 1, clampedIndex + 1))}
                 disabled={clampedIndex >= years.length - 1}
-                aria-label={fr.passport.yearNext}
+                aria-label={m.passport.yearNext}
               >
                 →
               </button>
             </div>
             {yearMap.flightCount === 0 ? (
-              <p class="body-muted">{fr.passport.mapEmpty}</p>
+              <p class="body-muted">{m.passport.mapEmpty}</p>
             ) : (
               <svg
                 class="passport-map"
                 viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
                 role="img"
-                aria-label={fr.passport.mapLabel(year)}
+                aria-label={m.passport.mapLabel(year)}
               >
+                <title>{m.passport.mapLabel(year)}</title>
+                <desc>
+                  {m.passport.mapSummary(
+                    year,
+                    yearMap.flightCount,
+                    yearMap.airports.length,
+                    formatDistanceKm(yearMap.totalKm, locale),
+                  )}
+                </desc>
                 <g>
                   {graticuleLines().map((line, i) => (
                     <polyline key={`g${i}`} class="passport-map-grid" points={pointsAttr(line)} />
@@ -221,7 +226,7 @@ export function PassportScreen() {
               disabled={sharing || yearMap.flightCount === 0}
             >
               <ShareIcon />
-              <span>{sharing ? fr.passport.shareBusy : fr.passport.shareMap}</span>
+              <span>{sharing ? m.passport.shareBusy : m.passport.shareMap}</span>
             </button>
             {shareNote && (
               <p class="body-muted" role="status" aria-live="polite">
@@ -231,15 +236,24 @@ export function PassportScreen() {
           </section>
 
           <section class="sheet">
-            <h2 class="section-heading">{fr.passport.countriesHeading}</h2>
+            <h2 class="section-heading">{m.passport.countriesHeading}</h2>
             <ul class="chip-list">
-              {stats.countries.map((country) => (
-                <li key={country} class="code-chip mono" translate={false}>
-                  {country}
-                </li>
-              ))}
+              {stats.countries.map((country) => {
+                const name = formatRegionName(country, locale);
+                return (
+                  <li
+                    key={country}
+                    class="code-chip mono"
+                    translate={false}
+                    title={name}
+                    aria-label={name === country ? country : `${country} — ${name}`}
+                  >
+                    {country}
+                  </li>
+                );
+              })}
             </ul>
-            <h2 class="section-heading">{fr.passport.airlinesHeading}</h2>
+            <h2 class="section-heading">{m.passport.airlinesHeading}</h2>
             <ul class="chip-list">
               {stats.airlines.map((airline) => (
                 <li key={airline.iata} class="chip-airline">
@@ -247,7 +261,7 @@ export function PassportScreen() {
                     {airline.iata}
                   </span>
                   {airline.name && <span class="body-muted">{airline.name}</span>}
-                  <span class="body-muted">{fr.passport.airlineFlights(airline.flights)}</span>
+                  <span class="body-muted">{m.passport.airlineFlights(airline.flights)}</span>
                 </li>
               ))}
             </ul>

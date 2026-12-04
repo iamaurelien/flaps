@@ -4,7 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { ArcFeature } from '../../shared/arcs.ts';
 import { buildAirportsFeatureCollection, listArcSources, toArcFeature } from '../../shared/arcs.ts';
 import type { Flight, FlightList } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
+import { getActiveMessages } from '../locale.ts';
 import { createAirportLabels, ensureAirportsLayer, setAirportsData } from './airports.ts';
 import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSelectedArc } from './arcs.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
@@ -76,7 +76,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     maxTileCacheSize: 24,
     canvasContextAttributes: { antialias: false },
-    locale: fr.globe.locale,
+    locale: getActiveMessages().globe.locale,
     transformRequest: (url: string) => ({ url, credentials: 'same-origin' }),
   });
   map.touchZoomRotate.disableRotation();

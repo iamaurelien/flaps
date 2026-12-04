@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { BCBP_MAX_LENGTH, type BcbpError, parseBcbp } from '../../shared/bcbp.ts';
-import { fr } from '../../shared/i18n/fr.ts';
+import type { Locale, Messages } from '../../shared/i18n/index.ts';
 import { parseFlightNumber } from '../../shared/validate.ts';
 import {
   BOARDING_PASS_FORMATS,
@@ -12,6 +12,7 @@ import {
 } from '../bcbpScan.ts';
 import { BackIcon, ScanIcon } from '../components/Icons.tsx';
 import { formatLocalDateHeading } from '../format.ts';
+import { getActiveLocale, getActiveMessages, useLocale } from '../locale.ts';
 import { routeHref } from '../router.ts';
 import type { AddFlightPrefill } from './AddFlightScreen.tsx';
 
@@ -22,32 +23,37 @@ export interface BoardingPassScreenProps {
 type ScanState = 'idle' | 'scanning' | { failed: CameraFailure };
 type BcbpOutcome = { prefill: AddFlightPrefill } | { error: string };
 
-function errorMessage(error: BcbpError): string {
+function errorMessage(error: BcbpError, m: Messages): string {
   switch (error.code) {
     case 'empty':
-      return fr.boardingPass.errors.empty;
+      return m.boardingPass.errors.empty;
     case 'format':
-      return fr.boardingPass.errors.format;
+      return m.boardingPass.errors.format;
     case 'truncated':
-      return fr.boardingPass.errors.truncated;
+      return m.boardingPass.errors.truncated;
     case 'tooLong':
-      return fr.boardingPass.errors.tooLong;
+      return m.boardingPass.errors.tooLong;
     case 'invalid':
-      return fr.boardingPass.errors.invalid(fr.boardingPass.errors.invalidFields[error.field]);
+      return m.boardingPass.errors.invalid(m.boardingPass.errors.invalidFields[error.field]);
   }
 }
 
 /** Decodes in the browser only: the PNR and the passenger name never reach the server. */
-function readBoardingPass(value: string): BcbpOutcome {
+function readBoardingPass(value: string, locale: Locale, m: Messages): BcbpOutcome {
   const result = parseBcbp(value);
-  if (!result.ok) return { error: errorMessage(result.error) };
+  if (!result.ok) return { error: errorMessage(result.error, m) };
   const { pass } = result;
   // parseBcbp already rejects a designator or number the add form would refuse; no raw fallback.
   const flightNumber = parseFlightNumber(`${pass.carrier}${pass.flightNumber}`);
-  if (!flightNumber) return { error: errorMessage({ code: 'invalid', field: 'flightNumber' }) };
+  if (!flightNumber) return { error: errorMessage({ code: 'invalid', field: 'flightNumber' }, m) };
   const notes = [
-    fr.boardingPass.imported(flightNumber, `${pass.from} → ${pass.to}`, formatLocalDateHeading(pass.date), pass.seat),
-    pass.legCount > 1 ? fr.boardingPass.multiLegNote(pass.legCount) : '',
+    m.boardingPass.imported(
+      flightNumber,
+      `${pass.from} → ${pass.to}`,
+      formatLocalDateHeading(pass.date, locale),
+      pass.seat,
+    ),
+    pass.legCount > 1 ? m.boardingPass.multiLegNote(pass.legCount) : '',
   ].filter(Boolean);
   return {
     prefill: {
@@ -61,6 +67,7 @@ function readBoardingPass(value: string): BcbpOutcome {
 }
 
 export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
+  const { locale, m } = useLocale();
   const [support] = useState(() => scanSupport());
   const [scan, setScan] = useState<ScanState>('idle');
   const [raw, setRaw] = useState('');
@@ -72,12 +79,12 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
   const failed = typeof scan === 'object' ? scan.failed : null;
   const scanHint =
     failed === 'denied'
-      ? fr.boardingPass.scanDenied
+      ? m.boardingPass.scanDenied
       : failed === 'unavailable'
-        ? fr.boardingPass.scanUnavailable
+        ? m.boardingPass.scanUnavailable
         : support === 'unsupported'
-          ? fr.boardingPass.scanUnsupported
-          : fr.boardingPass.scanHint;
+          ? m.boardingPass.scanUnsupported
+          : m.boardingPass.scanHint;
 
   useEffect(() => {
     if (scan !== 'scanning') return;
@@ -105,7 +112,7 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
         const detector = new Detector({ formats: [...BOARDING_PASS_FORMATS] });
         const value = await waitForBarcode(detector, video, () => cancelled);
         if (!value || cancelled) return;
-        const outcome = readBoardingPass(value);
+        const outcome = readBoardingPass(value, getActiveLocale(), getActiveMessages());
         if ('error' in outcome) {
           setError(outcome.error);
           setScan('idle');
@@ -127,7 +134,7 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
 
   function handleSubmit(e: Event): void {
     e.preventDefault();
-    const outcome = readBoardingPass(raw);
+    const outcome = readBoardingPass(raw, locale, m);
     if ('error' in outcome) setError(outcome.error);
     else onParsed(outcome.prefill);
   }
@@ -135,19 +142,19 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
   return (
     <div class="stack">
       <header class="screen-header">
-        <a href={routeHref('flights-new')} class="back-link" aria-label={fr.boardingPass.backLabel}>
+        <a href={routeHref('flights-new')} class="back-link" aria-label={m.boardingPass.backLabel}>
           <BackIcon />
         </a>
-        <h1 class="screen-title screen-title--grow">{fr.boardingPass.title}</h1>
+        <h1 class="screen-title screen-title--grow">{m.boardingPass.title}</h1>
       </header>
 
       <section class="sheet">
         {support === 'ready' &&
           (scan === 'scanning' ? (
             <>
-              <video ref={videoRef} class="scan-video" playsinline muted aria-label={fr.boardingPass.scanHint} />
+              <video ref={videoRef} class="scan-video" playsinline muted aria-label={m.boardingPass.scanHint} />
               <button type="button" class="btn btn--secondary" onClick={() => setScan('idle')}>
-                {fr.boardingPass.scanStop}
+                {m.boardingPass.scanStop}
               </button>
             </>
           ) : (
@@ -160,7 +167,7 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
               }}
             >
               <ScanIcon />
-              <span>{fr.boardingPass.scanButton}</span>
+              <span>{m.boardingPass.scanButton}</span>
             </button>
           ))}
         <p class="field-hint" aria-live="polite">
@@ -171,7 +178,7 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
       <form class="sheet" onSubmit={handleSubmit} noValidate>
         <div class="field">
           <label class="field-label" for="bcbp-text">
-            {fr.boardingPass.manualLabel}
+            {m.boardingPass.manualLabel}
           </label>
           <textarea
             id="bcbp-text"
@@ -180,29 +187,29 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
             rows={4}
             maxLength={BCBP_MAX_LENGTH}
             value={raw}
-            placeholder={fr.boardingPass.manualPlaceholder}
+            placeholder={m.boardingPass.manualPlaceholder}
             autoCapitalize="characters"
             autoComplete="off"
             autoCorrect="off"
             spellcheck={false}
             aria-invalid={error ? 'true' : undefined}
-            aria-describedby="bcbp-text-hint"
+            aria-describedby={error ? 'bcbp-text-hint bcbp-text-error' : 'bcbp-text-hint'}
             onInput={(e) => {
               setRaw((e.currentTarget as HTMLTextAreaElement).value);
               if (error) setError(null);
             }}
           />
           <p id="bcbp-text-hint" class="field-hint">
-            {fr.boardingPass.manualHint}
+            {m.boardingPass.manualHint}
           </p>
           {error && (
-            <p class="field-error" role="alert">
+            <p id="bcbp-text-error" class="field-error" role="alert">
               {error}
             </p>
           )}
         </div>
         <button type="submit" class="btn btn--primary" disabled={raw.trim().length === 0}>
-          {fr.boardingPass.submitButton}
+          {m.boardingPass.submitButton}
         </button>
       </form>
     </div>

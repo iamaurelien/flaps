@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
-import { fr } from '../../shared/i18n/fr.ts';
 import { SplitFlap } from '../components/SplitFlap.tsx';
+import { useLocale } from '../locale.ts';
 
 export interface AuthScreenProps {
   initialized: boolean;
@@ -11,6 +11,7 @@ export interface AuthScreenProps {
 }
 
 export function AuthScreen({ initialized, busy, error, onRegister, onLogin }: AuthScreenProps) {
+  const { m } = useLocale();
   const [token, setToken] = useState('');
   const [displayName, setDisplayName] = useState('');
 
@@ -25,11 +26,11 @@ export function AuthScreen({ initialized, busy, error, onRegister, onLogin }: Au
       <header class="auth-brand">
         <div class="auth-brand-row">
           <h1 class="auth-wordmark" translate={false}>
-            {fr.app.name}
+            {m.app.name}
           </h1>
-          <SplitFlap value={fr.auth.flapCode} length={5} size="sm" label={fr.auth.loginTitle} />
+          <SplitFlap value={m.auth.flapCode} length={m.auth.flapCode.length} size="sm" label={m.auth.loginTitle} />
         </div>
-        <p class="body-muted">{fr.app.tagline}</p>
+        <p class="body-muted">{m.app.tagline}</p>
       </header>
 
       {error && (
@@ -40,22 +41,22 @@ export function AuthScreen({ initialized, busy, error, onRegister, onLogin }: Au
 
       {!initialized ? (
         <form class="sheet" onSubmit={handleSubmit}>
-          <h2 class="sheet-title">{fr.auth.setupTitle}</h2>
+          <h2 class="sheet-title">{m.auth.setupTitle}</h2>
           <p class="body-muted">
-            {fr.auth.setupHintPrefix}
+            {m.auth.setupHintPrefix}
             <code class="code-chip" translate={false}>
-              {fr.auth.setupHintCmd}
+              {m.auth.setupHintCmd}
             </code>
-            {fr.auth.setupHintSuffix}
+            {m.auth.setupHintSuffix}
           </p>
           <label class="field">
-            <span class="field-label">{fr.auth.tokenLabel}</span>
+            <span class="field-label">{m.auth.tokenLabel}</span>
             <input
               class="field-input mono"
               name="setup-token"
               type="text"
               value={token}
-              placeholder={fr.auth.tokenPlaceholder}
+              placeholder={m.auth.tokenPlaceholder}
               onInput={(e) => setToken((e.currentTarget as HTMLInputElement).value)}
               autocomplete="off"
               spellcheck={false}
@@ -63,27 +64,27 @@ export function AuthScreen({ initialized, busy, error, onRegister, onLogin }: Au
             />
           </label>
           <label class="field">
-            <span class="field-label">{fr.auth.displayNameLabel}</span>
+            <span class="field-label">{m.auth.displayNameLabel}</span>
             <input
               class="field-input"
               name="display-name"
               type="text"
               value={displayName}
-              placeholder={fr.auth.displayNamePlaceholder}
+              placeholder={m.auth.displayNamePlaceholder}
               onInput={(e) => setDisplayName((e.currentTarget as HTMLInputElement).value)}
               autocomplete="name"
             />
           </label>
           <button type="submit" class="btn btn--primary" disabled={busy || !token.trim()}>
-            {busy ? fr.auth.registerBusy : fr.auth.registerSubmit}
+            {busy ? m.auth.registerBusy : m.auth.registerSubmit}
           </button>
         </form>
       ) : (
-        <section class="sheet" aria-label={fr.auth.loginTitle}>
-          <h2 class="sheet-title">{fr.auth.loginTitle}</h2>
-          <p class="body-muted">{fr.auth.loginHint}</p>
+        <section class="sheet" aria-label={m.auth.loginTitle}>
+          <h2 class="sheet-title">{m.auth.loginTitle}</h2>
+          <p class="body-muted">{m.auth.loginHint}</p>
           <button type="button" class="btn btn--primary" disabled={busy} onClick={onLogin}>
-            {busy ? fr.auth.loginBusy : fr.auth.loginSubmit}
+            {busy ? m.auth.loginBusy : m.auth.loginSubmit}
           </button>
         </section>
       )}

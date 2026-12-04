@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { fr } from '../../shared/i18n/fr.ts';
 import { clampOffset, resolveSnap, type SheetGeometry, type SheetSnap, snapOffset } from '../../shared/sheetSnap.ts';
+import { useLocale } from '../locale.ts';
 import { CloseIcon } from './Icons.tsx';
 
 export interface BottomSheetProps {
@@ -24,6 +24,12 @@ export interface BottomSheetProps {
 
 const DRAG_THRESHOLD_PX = 6;
 const VELOCITY_WINDOW_MS = 100;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focusableInside(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter((el) => !el.closest('[inert]'));
+}
 
 interface DragState {
   pointerId: number;
@@ -62,6 +68,7 @@ export function BottomSheet({
   onClose,
   focusKey,
 }: BottomSheetProps) {
+  const { m } = useLocale();
   const dockRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
@@ -142,6 +149,25 @@ export function BottomSheet({
       if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
         requestClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !sheetRef.current) return;
+      const sheet = sheetRef.current;
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !sheet.contains(active)) return;
+      const list = focusableInside(sheet);
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey) {
+        if (active === first || active === titleRef.current) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener('keydown', onKey);
@@ -250,7 +276,7 @@ export function BottomSheet({
             class="bottom-sheet-handle"
             aria-expanded={snap === 'open'}
             aria-controls={contentId}
-            aria-label={snap === 'open' ? fr.globe.sheet.collapse : fr.globe.sheet.expand}
+            aria-label={snap === 'open' ? m.globe.sheet.collapse : m.globe.sheet.expand}
             onClick={onHandleClick}
             onKeyDown={onHandleKeyDown}
           >
@@ -264,7 +290,7 @@ export function BottomSheet({
             <button
               type="button"
               class="icon-btn bottom-sheet-close"
-              aria-label={fr.globe.sheet.close}
+              aria-label={m.globe.sheet.close}
               onClick={requestClose}
             >
               <CloseIcon />
