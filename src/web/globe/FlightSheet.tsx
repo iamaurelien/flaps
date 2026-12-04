@@ -24,6 +24,7 @@ import {
 } from '../format.ts';
 
 const REFRESH_MS = 30_000;
+const WEATHER_REFRESH_MS = 60_000;
 
 export interface FlightSheetProps {
   flight: Flight;
@@ -70,14 +71,23 @@ function WeatherBlock({ flight }: { flight: Flight }) {
   const pending = flight.status === 'scheduled' || flight.status === 'active';
   const end = flight.divertedTo ?? flight.destination;
   const codes = `${flight.origin.iata},${end.iata}`;
+  // A different flight starts from an empty block; a refresh of the same one keeps showing the last METAR.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `codes` is the trigger, not a value read here
+  useEffect(() => setWeather(null), [codes]);
+  // The server caches a METAR for 10 minutes, so reading it again every minute costs no NOAA request.
   useEffect(() => {
-    setWeather(null);
     if (!pending) return;
     const ac = new AbortController();
-    getJson<WeatherByAirport>(`/api/weather?airports=${codes}`, ac.signal)
-      .then((data) => !ac.signal.aborted && setWeather(data))
-      .catch(() => {});
-    return () => ac.abort();
+    const load = () =>
+      getJson<WeatherByAirport>(`/api/weather?airports=${codes}`, ac.signal)
+        .then((data) => !ac.signal.aborted && setWeather(data))
+        .catch(() => {});
+    void load();
+    const id = window.setInterval(() => !document.hidden && void load(), WEATHER_REFRESH_MS);
+    return () => {
+      window.clearInterval(id);
+      ac.abort();
+    };
   }, [codes, pending]);
 
   const rows = [flight.origin.iata, end.iata].flatMap((iata) => {

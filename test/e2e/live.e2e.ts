@@ -16,7 +16,7 @@ const CHROMIUM_ARGS = [
 
 type Server = Awaited<ReturnType<typeof startTestServer>>;
 
-async function openSheet(browser: Browser, srv: Server): Promise<Page> {
+async function openSheet(browser: Browser, srv: Server, tickable = false): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx.addCookies([{ name: srv.cookieName, value: srv.cookieValue, url: srv.url }]);
   await ctx.route('https://tiles.openfreemap.org/**', (route) => {
@@ -29,7 +29,13 @@ async function openSheet(browser: Browser, srv: Server): Promise<Page> {
     });
   });
   const page = await ctx.newPage();
-  await page.clock.setFixedTime(NOW_MS);
+  if (tickable) {
+    // Timers keep running, and the test can jump forward to fire the sheet's one-minute refresh.
+    await page.clock.install({ time: NOW_MS });
+    await page.clock.resume();
+  } else {
+    await page.clock.setFixedTime(NOW_MS);
+  }
   await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
   await waitForExpr(page, `document.querySelectorAll('.globe-plane').length === 1`);
@@ -43,7 +49,9 @@ async function main(): Promise<void> {
   try {
     const fresh = await startTestServer(true, { live: 'fresh' });
     try {
-      const page = await openSheet(browser, fresh);
+      const page = await openSheet(browser, fresh, true);
+      const weatherCalls: string[] = [];
+      page.on('request', (r) => r.url().includes('/api/weather') && weatherCalls.push(r.url()));
       assert.equal(await page.locator('.globe-plane').getAttribute('aria-label'), 'AF1234, position en direct');
       const [plane] = await page.evaluate<Array<{ progress: { position: number[] } }>>(
         `document.querySelector('.globe-canvas').__flapsGlobe.getPlanes()`,
@@ -81,6 +89,12 @@ async function main(): Promise<void> {
       assert.equal(await page.locator('[data-testid="flight-weather"] li').count(), 2, 'weather for both airports');
       const weather = (await page.getByTestId('flight-weather').textContent()) ?? '';
       assert.ok(weather.includes('CDG') && weather.includes('JFK') && weather.includes('METAR'), weather);
+      // The open sheet reads the weather again after a minute and keeps showing the METAR meanwhile.
+      const before = weatherCalls.length;
+      await page.clock.fastForward(61_000);
+      for (let i = 0; i < 50 && weatherCalls.length === before; i++) await page.waitForTimeout(100);
+      assert.equal(weatherCalls.length, before + 1, 'one more /api/weather call after a minute');
+      assert.equal(await page.locator('[data-testid="flight-weather"] li').count(), 2, 'METAR stays displayed');
       process.stdout.write('PASS e2e (live): marker, badge, timestamp, speed/altitude, weather (390x844)\n');
     } finally {
       await fresh.close();
