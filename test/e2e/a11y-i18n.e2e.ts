@@ -152,12 +152,16 @@ async function main(): Promise<void> {
     await page.waitForSelector('#bcbp-text');
     await assertScreenA11y(page, 'boarding-pass-fr', 'fr');
 
-    // Passport (SVG title/desc + valid <dl> order)
+    // Passport: closed cover first, then the opened document (SVG title/desc + valid <dl> order, keyboard focus)
     await page.goto(`${srv.url}/#/passport`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('.passport-stats');
+    await page.waitForSelector('.pp-cover-front');
+    await assertScreenA11y(page, 'passport-closed-fr', 'fr');
+    await page.locator('.pp-cover-front').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.pp-stats', { state: 'visible' });
     await assertScreenA11y(page, 'passport-fr', 'fr');
-    assert.ok((await page.locator('svg.passport-map title').textContent())?.includes('2026'));
-    assert.ok((await page.locator('svg.passport-map desc').textContent())?.includes('5 vols'));
+    assert.ok((await page.locator('svg.pp-map title').textContent())?.includes('2026'));
+    assert.ok((await page.locator('svg.pp-map desc').textContent())?.includes('5 vols'));
 
     // Globe + sr-only summary + BottomSheet Tab focus trap
     await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
@@ -213,11 +217,24 @@ async function main(): Promise<void> {
     assert.ok((await page.locator('#main-content').textContent())?.includes('Cancelado'));
 
     await page.getByRole('link', { name: 'Pasaporte' }).click();
-    await page.waitForSelector('.passport-stats');
+    await page.waitForSelector('.pp-stats', { state: 'visible' }); // ouvert d'emblée : l'état est mémorisé
     await assertScreenA11y(page, 'passport-es-375', 'es');
-    const esStats = await page.locator('.stat-value').allTextContents();
-    assert.equal(esStats[1]?.trim(), '47 h 08 min');
-    assert.ok((await page.locator('svg.passport-map desc').textContent())?.includes('5 vuelos'));
+    const esStats = await page.locator('.pp-stat-value').allTextContents();
+    assert.equal(esStats[2]?.trim(), '47 h 08 min');
+    assert.ok((await page.locator('svg.pp-map desc').textContent())?.includes('5 vuelos'));
+    assert.equal(await page.locator('.pp-cover-front').isVisible(), false);
+    assert.equal(await page.locator('#pp-doc-title').innerText(), 'PASSEPORT · PASSPORT · PASAPORTE');
+    assert.equal(await page.locator('.pp-head .sf').getAttribute('aria-label'), '5 vuelos en el pasaporte');
+    assert.equal(await page.locator('.pp-flag').first().getAttribute('title'), 'Australia');
+    assert.deepEqual(await page.locator('.pp-stat .pp-label').allTextContents(), [
+      'Vuelos',
+      'Distancia',
+      'Tiempo de vuelo',
+      'Aeropuertos',
+      'Países',
+      'Aerolíneas',
+    ]);
+    assert.match(await page.locator('.pp-identity').innerText(), /10 JUN\.? 2026/);
     assert.equal(await page.locator('a[href="/api/passport.ics"]').getAttribute('download'), 'flaps-vuelos.ics');
 
     await ctx.close();
