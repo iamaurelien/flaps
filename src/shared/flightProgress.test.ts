@@ -203,6 +203,7 @@ describe('withLivePosition', () => {
     groundSpeedKt: 480,
     headingDeg: 281.7,
     observedAt: new Date(NOW - minutesAgo * 60_000).toISOString(),
+    source: 'adsblol' as const,
   });
 
   it('uses the fresh live position, and derives progress from it', () => {

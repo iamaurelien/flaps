@@ -20,6 +20,7 @@ import {
   formatObservedUtc,
   formatUtcOffset,
   formatWeather,
+  liveNote,
 } from '../format.ts';
 
 const REFRESH_MS = 30_000;
@@ -191,7 +192,7 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
         </dl>
       )}
       <WeatherBlock flight={flight} />
-      <p class="body-muted flight-sheet-note">{live ? fr.globe.flight.liveNote : fr.globe.flight.estimateNote}</p>
+      <p class="body-muted flight-sheet-note">{live ? liveNote(live.source) : fr.globe.flight.estimateNote}</p>
     </>
   );
 });

@@ -51,6 +51,30 @@ describe('migrations', () => {
     db.close();
   });
 
+  it('upgrade a J4a database: existing live positions get the adsblol source, other sources are rejected', () => {
+    const dir = tmp();
+    const old = new DatabaseSync(join(dir, 'flaps.db'));
+    for (const file of ['0001_init.sql', '0002_flights.sql', '0003_flight_live.sql']) {
+      old.exec(readFileSync(new URL(`../src/server/db/migrations/${file}`, import.meta.url), 'utf8'));
+    }
+    for (const file of ['0001_init.sql', '0002_flights.sql', '0003_flight_live.sql']) {
+      old.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, 0)').run(file);
+    }
+    old
+      .prepare(
+        "INSERT INTO flights (id, flight_number, airline_iata, flight_date, origin, destination, origin_tz, destination_tz, sched_dep, sched_arr, created_at, updated_at) VALUES ('f1', 'AF1234', 'AF', '2026-06-15', 'CDG', 'JFK', 'UTC', 'UTC', 0, 1, 0, 0)",
+      )
+      .run();
+    old.exec("INSERT INTO flight_live VALUES ('f1', 5, 1, 2, 3, 4, 5)");
+    old.close();
+
+    const db = openDatabase(dir);
+    expect(db.prepare('SELECT source FROM flight_live').get()).toEqual({ source: 'adsblol' });
+    expect(() => db.exec("UPDATE flight_live SET source = 'opensky'")).toThrow(/CHECK/);
+    expect(runMigrations(db)).toEqual([]);
+    db.close();
+  });
+
   it('store no PNR, seat or booking column anywhere', () => {
     const db = openDatabase(':memory:');
     expect(tableColumns(db).filter((c) => /pnr|seat|booking/i.test(c))).toEqual([]);

@@ -75,7 +75,8 @@ async function main(): Promise<void> {
       assert.match(sheet, /36\s000 ft/u);
       assert.match(sheet, /485 kt/);
       assert.match(sheet, /Retard \+25 min/);
-      assert.match(sheet, /Position ADS-B reçue d’adsb\.lol/);
+      assert.match(sheet, /Position simulée par le fournisseur de démonstration/);
+      assert.ok(!sheet.includes('adsb.lol'), 'the fake provider is never presented as ADS-B');
       await page.waitForSelector('[data-testid="flight-weather"] li');
       assert.equal(await page.locator('[data-testid="flight-weather"] li').count(), 2, 'weather for both airports');
       const weather = (await page.getByTestId('flight-weather').textContent()) ?? '';

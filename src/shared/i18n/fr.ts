@@ -163,6 +163,7 @@ export const fr = {
       live: 'En direct',
       liveUpdated: (time: string) => `mis à jour à ${time}`,
       liveNote: 'Position ADS-B reçue d’adsb.lol, actualisée toutes les quatre minutes environ.',
+      liveNoteFake: 'Position simulée par le fournisseur de démonstration. Aucune donnée ADS-B réelle.',
       altitude: 'Altitude',
       groundSpeed: 'Vitesse sol',
       delayEstimated: 'Retard estimé',

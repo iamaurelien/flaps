@@ -46,7 +46,14 @@ export async function startTestServer(seed: boolean, options: { live?: 'fresh' |
   if (seed) {
     await seedFakeFlights(repo, airports, new Date(NOW_MS));
     if (options.live) {
-      const position = { lat: 52.1, lon: -30.4, altitudeFt: 36_000, groundSpeedKt: 485, headingDeg: 282 };
+      const position = {
+        lat: 52.1,
+        lon: -30.4,
+        altitudeFt: 36_000,
+        groundSpeedKt: 485,
+        headingDeg: 282,
+        source: 'fake' as const,
+      };
       repo.saveLive('fake-af1234', position, NOW_MS - (options.live === 'fresh' ? 2 : 15) * 60_000);
     }
   }

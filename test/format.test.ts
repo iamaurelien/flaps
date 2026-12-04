@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { WeatherObs } from '../src/shared/weather.ts';
-import { formatAltitudeFt, formatClockTime, formatDelay, formatObservedUtc, formatWeather } from '../src/web/format.ts';
+import {
+  formatAltitudeFt,
+  formatClockTime,
+  formatDelay,
+  formatObservedUtc,
+  formatWeather,
+  liveNote,
+} from '../src/web/format.ts';
 
 const obs = (o: Partial<WeatherObs>): WeatherObs => ({
   icao: 'KJFK',
@@ -30,6 +37,14 @@ describe('formatWeather', () => {
     expect(formatWeather(obs({ windDirDeg: null, windKt: 4, sky: null }))).toBe('vent variable 4 kt · 18 °C');
     expect(formatWeather(obs({ windKt: null, tempC: -0.4, sky: 'overcast' }))).toBe('Couvert · 0 °C');
     expect(formatWeather(obs({ windKt: null, tempC: null, sky: null }))).toBe('');
+  });
+});
+
+describe('liveNote', () => {
+  it('names adsb.lol for ADS-B positions and says simulated for the demo provider', () => {
+    expect(liveNote('adsblol')).toContain('adsb.lol');
+    expect(liveNote('fake')).toContain('simulée');
+    expect(liveNote('fake')).not.toContain('adsb.lol');
   });
 });
 

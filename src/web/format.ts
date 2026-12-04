@@ -88,6 +88,11 @@ export function formatDelay(min: number): string {
   return min === 0 ? fr.globe.flight.onTime : fr.globe.flight.delayValue(min);
 }
 
+/** Note under the sheet when the position is live: ADS-B from adsb.lol, or the demo provider's simulation. */
+export function liveNote(source: 'fake' | 'adsblol'): string {
+  return source === 'fake' ? fr.globe.flight.liveNoteFake : fr.globe.flight.liveNote;
+}
+
 /** One compact line: conditions, wind, temperature ("Pluie · vent 270° 12 kt, raf. 21 · 18 °C"). */
 export function formatWeather(w: WeatherObs): string {
   const w8 = fr.globe.weather;

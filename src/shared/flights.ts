@@ -1,5 +1,5 @@
 import type { DayOffset } from './time.ts';
-import type { FlightStatus } from './types.ts';
+import type { FlightStatus, ProviderName } from './types.ts';
 
 export type { DayOffset, FlightStatus };
 
@@ -28,6 +28,8 @@ export interface LivePosition {
   headingDeg: number;
   /** ISO 8601 instant of the observation. */
   observedAt: string;
+  /** Provider that reported it: `fake` is a simulation, not ADS-B. */
+  source: ProviderName;
 }
 
 export interface Flight {
