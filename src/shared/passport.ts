@@ -23,12 +23,12 @@ export interface PassportStats {
   years: number[];
 }
 
-/** Arrivée du trajet : réelle si connue, sinon prévue + retard constaté (comme `partitionFlights`). */
+/** Aéroport d'arrivée du trajet : déroutement si présent. */
 export function flightEndPoint(flight: Flight): AirportRef {
   return flight.divertedTo ?? flight.destination;
 }
 
-/** Durée du vol en ms : départ→arrivée réels quand ils existent, prévus sinon. */
+/** Durée en ms : départ→arrivée réels si connus, sinon prévus (arrivée prévue + retard, comme `partitionFlights`). */
 export function flightDurationMs(flight: Flight): number {
   const dep = Date.parse(flight.actualDeparture ?? flight.scheduledDeparture);
   const arrScheduled = Date.parse(flight.scheduledArrival);
@@ -36,7 +36,7 @@ export function flightDurationMs(flight: Flight): number {
   return Math.max(0, arr - dep);
 }
 
-/** Distance orthodromique du trajet (origine → arrivée ou déroutement), en km. */
+/** Distance orthodromique du trajet (origine → arrivée/déroutement), en km. */
 export function flightRouteKm(flight: Flight): number {
   const end = flightEndPoint(flight);
   return haversineKm(flight.origin.lat, flight.origin.lon, end.lat, end.lon);
@@ -50,10 +50,7 @@ export function flightsForYear(flights: readonly Flight[], year: number): Flight
     .sort((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture) || a.id.localeCompare(b.id));
 }
 
-/**
- * Statistiques « passeport » d'un carnet de vol. Les vols annulés ne comptent ni en distance ni en
- * temps de vol, mais restent dans `cancelledCount` ; un déroutement compte vers l'aéroport de déroutement.
- */
+/** Stats « passeport » : les vols annulés ne comptent ni en km ni en heures (`cancelledCount` à part) ; un déroutement compte vers l'aéroport de déroutement. */
 export function computePassportStats(flights: readonly Flight[]): PassportStats {
   let totalKm = 0;
   let flightMs = 0;

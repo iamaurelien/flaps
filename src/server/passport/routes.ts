@@ -8,10 +8,7 @@ export interface PassportRoutesDeps {
   now: () => number;
 }
 
-/**
- * Export iCal du carnet de vol : `GET /api/passport.ics` (session requise, comme tout `/api/*`).
- * Un VEVENT par vol en UTC ; aucune donnée personnelle au-delà du vol.
- */
+/** Export iCal du carnet de vol : `GET /api/passport.ics` (session requise comme tout `/api/*`). */
 export function passportRoutes(deps: PassportRoutesDeps): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
   routes.get('/passport.ics', (c) => {

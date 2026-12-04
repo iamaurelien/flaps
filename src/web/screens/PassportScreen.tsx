@@ -9,9 +9,8 @@ import { SplitFlap } from '../components/SplitFlap.tsx';
 import { formatDistanceKm, formatDurationMs } from '../format.ts';
 import { renderYearMapPng } from '../passport/yearMapImage.ts';
 
-/** Étiquettes IATA affichées seulement si la carte reste lisible (borné à 30 aéroports). */
+/** Étiquettes IATA seulement si la carte reste lisible. */
 const MAX_LABELS = 30;
-
 const pointsAttr = (segment: MapPoint[]): string => segment.map((p) => `${p.x},${p.y}`).join(' ');
 
 export function PassportScreen() {
@@ -44,7 +43,6 @@ export function PassportScreen() {
   const clampedIndex = Math.min(yearIndex, Math.max(years.length - 1, 0));
   const year = years[clampedIndex] ?? new Date().getUTCFullYear();
   const yearMap = useMemo(() => buildYearMap(flights, year), [flights, year]);
-  const totalFlights = flights.length;
 
   async function handleShare(): Promise<void> {
     if (sharing || yearMap.flightCount === 0) return;
@@ -63,7 +61,6 @@ export function PassportScreen() {
           title: fr.passport.shareTitle(year),
           text: fr.passport.shareText(year, formatDistanceKm(yearMap.totalKm)),
         });
-        setShareNote(fr.passport.shareDone);
       } else {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -80,6 +77,13 @@ export function PassportScreen() {
     }
   }
 
+  const statCells = [
+    [formatDistanceKm(stats.totalKm), fr.passport.statDistance],
+    [formatDurationMs(stats.flightMs), fr.passport.statHours],
+    [String(stats.countries.length), fr.passport.statCountries],
+    [String(stats.airlines.length), fr.passport.statAirlines],
+  ] as const;
+
   return (
     <div class="stack">
       <header class="screen-header">
@@ -88,7 +92,7 @@ export function PassportScreen() {
           href="/api/passport.ics"
           download="flaps-vols.ics"
           class="btn btn--secondary btn--compact"
-          aria-label={fr.passport.exportIcsLabel(totalFlights)}
+          aria-label={fr.passport.exportIcsLabel(flights.length)}
         >
           <CalendarIcon />
           <span>{fr.passport.exportIcs}</span>
@@ -122,12 +126,9 @@ export function PassportScreen() {
 
       {loading && !data ? (
         <div class="sheet" aria-busy="true" role="status" aria-live="polite">
-          <div class="skeleton-block skeleton-block--short" />
-          <div class="skeleton-block skeleton-block--wide" />
-          <div class="skeleton-block skeleton-block--wide" />
           <span class="sr-only">{fr.app.loading}</span>
         </div>
-      ) : totalFlights === 0 ? (
+      ) : flights.length === 0 ? (
         <section class="sheet empty-state">
           <h2 class="sheet-title">{fr.passport.emptyTitle}</h2>
           <p class="body-muted">{fr.passport.emptyBody}</p>
@@ -135,26 +136,14 @@ export function PassportScreen() {
       ) : (
         <>
           <div class="passport-stats">
-            <div class="stat-cell">
-              <span class="stat-value mono" translate={false}>
-                {formatDistanceKm(stats.totalKm)}
-              </span>
-              <span class="stat-label">{fr.passport.statDistance}</span>
-            </div>
-            <div class="stat-cell">
-              <span class="stat-value mono" translate={false}>
-                {formatDurationMs(stats.flightMs)}
-              </span>
-              <span class="stat-label">{fr.passport.statHours}</span>
-            </div>
-            <div class="stat-cell">
-              <span class="stat-value mono">{stats.countries.length}</span>
-              <span class="stat-label">{fr.passport.statCountries}</span>
-            </div>
-            <div class="stat-cell">
-              <span class="stat-value mono">{stats.airlines.length}</span>
-              <span class="stat-label">{fr.passport.statAirlines}</span>
-            </div>
+            {statCells.map(([value, label]) => (
+              <div class="stat-cell" key={label}>
+                <span class="stat-value mono" translate={false}>
+                  {value}
+                </span>
+                <span class="stat-label">{label}</span>
+              </div>
+            ))}
           </div>
 
           {stats.cancelledCount > 0 && <p class="body-muted">{fr.passport.cancelledNote(stats.cancelledCount)}</p>}
@@ -204,9 +193,7 @@ export function PassportScreen() {
                 </g>
                 {yearMap.airports.map((airport) => (
                   <g key={airport.iata}>
-                    <circle class="passport-map-dot" cx={airport.x} cy={airport.y} r={1.7}>
-                      <title>{airport.iata}</title>
-                    </circle>
+                    <circle class="passport-map-dot" cx={airport.x} cy={airport.y} r={1.7} />
                     {yearMap.airports.length <= MAX_LABELS && (
                       <text class="passport-map-label" x={airport.x + 2.6} y={airport.y + 1.2}>
                         {airport.iata}
@@ -241,9 +228,6 @@ export function PassportScreen() {
                 </li>
               ))}
             </ul>
-          </section>
-
-          <section class="sheet">
             <h2 class="section-heading">{fr.passport.airlinesHeading}</h2>
             <ul class="chip-list">
               {stats.airlines.map((airline) => (
@@ -251,8 +235,8 @@ export function PassportScreen() {
                   <span class="mono chip-airline-code" translate={false}>
                     {airline.iata}
                   </span>
-                  {airline.name && <span class="chip-airline-name">{airline.name}</span>}
-                  <span class="chip-airline-count body-muted">{fr.passport.airlineFlights(airline.flights)}</span>
+                  {airline.name && <span class="body-muted">{airline.name}</span>}
+                  <span class="body-muted">{fr.passport.airlineFlights(airline.flights)}</span>
                 </li>
               ))}
             </ul>

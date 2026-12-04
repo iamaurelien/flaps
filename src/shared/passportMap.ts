@@ -2,12 +2,7 @@ import type { Flight } from './flights.ts';
 import { greatCircle } from './geodesic.ts';
 import { flightEndPoint, flightRouteKm, flightsForYear } from './passport.ts';
 
-/**
- * Carte annuelle du passeport, projection equirectangulaire pure (sans dépendance cartographique) :
- * l'espace de dessin fait 360 × 180 unités, x = lon + 180, y = 90 − lat. Les arcs sont les
- * géodésiques existantes (`greatCircle`), déjà découpées à l'antiméridien. Le rendu (SVG dans
- * l'écran, Canvas pour l'image de partage) ne fait que mettre à l'échelle ces primitives.
- */
+/** Carte annuelle du passeport : projection equirectangulaire pure, espace de dessin 360×180 (x = lon+180, y = 90−lat). Arcs = géodésiques `greatCircle` (antiméridien déjà découpé). Le rendu (SVG écran, Canvas partage) ne fait que mettre à l'échelle. */
 
 export const MAP_WIDTH = 360;
 export const MAP_HEIGHT = 180;
@@ -46,10 +41,7 @@ export function projectPoint(lon: number, lat: number): MapPoint {
   return { x: lon + 180, y: 90 - lat };
 }
 
-/**
- * Primitives de la carte d'une année : un arc par vol non annulé (origine → arrivée ou
- * déroutement) et un point par aéroport desservi, avec son nombre de vols.
- */
+/** Primitives de la carte d'une année : un arc par vol non annulé, un point par aéroport desservi (avec son nombre de vols). */
 export function buildYearMap(flights: readonly Flight[], year: number): YearMap {
   const yearFlights = flightsForYear(flights, year);
   const arcs: YearMapArc[] = [];
@@ -94,20 +86,18 @@ export function buildYearMap(flights: readonly Flight[], year: number): YearMap 
   };
 }
 
-/** Graticule 30° (lignes tous les 30°, équateur et méridien 0 en plus marqués par le rendu). */
+/** Graticule 30° (méridiens et parallèles). */
 export function graticuleLines(): MapPoint[][] {
   const lines: MapPoint[][] = [];
-  for (let lon = -180; lon <= 180; lon += 30) {
+  for (let lon = -180; lon <= 180; lon += 30)
     lines.push([
       { x: lon + 180, y: 0 },
       { x: lon + 180, y: MAP_HEIGHT },
     ]);
-  }
-  for (let lat = -60; lat <= 60; lat += 30) {
+  for (let lat = -60; lat <= 60; lat += 30)
     lines.push([
       { x: 0, y: 90 - lat },
       { x: MAP_WIDTH, y: 90 - lat },
     ]);
-  }
   return lines;
 }

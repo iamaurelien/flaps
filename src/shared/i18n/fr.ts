@@ -262,7 +262,6 @@ export const fr = {
     exportIcsLabel: (n: number) => `Télécharger le calendrier des ${n} vols au format iCal (.ics)`,
     shareMap: 'Partager la carte',
     shareBusy: 'Génération de l’image…',
-    shareDone: 'Image générée',
     shareUnsupported: 'Le partage direct n’est pas disponible ici : l’image est téléchargée.',
     shareTitle: (year: number) => `Mes vols ${year}`,
     shareText: (year: number, km: string) => `Carte de mes vols ${year} — ${km} parcourus`,

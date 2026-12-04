@@ -1,10 +1,7 @@
 import type { Flight } from './flights.ts';
 import { flightEndPoint } from './passport.ts';
 
-/**
- * Export iCalendar (RFC 5545) du carnet de vol : un VEVENT par vol, en UTC, sans aucune donnée
- * personnelle au-delà du vol (UID dérivé de l'identifiant interne du vol, stable entre exports).
- */
+/** Export iCalendar (RFC 5545) du carnet de vol : un VEVENT par vol, en UTC, sans donnée perso au-delà du vol (UID stable dérivé de l'id interne du vol). */
 
 export const ICS_CRLF = '\r\n';
 
@@ -22,11 +19,7 @@ export function escapeIcsText(value: string): string {
 const textEncoder = new TextEncoder();
 const octets = (s: string): number => textEncoder.encode(s).length;
 
-/**
- * Plie une ligne à 75 octets (UTF-8) : la première partie fait au plus 75 octets, chaque suite
- * commence par une espace (marqueur RFC 5545) suivie d'au plus 74 octets, donc 75 octets au total.
- * Aucun caractère multioctet n'est coupé. Les parties sont prêtes à être jointes par CRLF.
- */
+/** Plie à 75 octets (UTF-8) : chaque suite commence par une espace (marqueur RFC 5545), aucun caractère multioctet coupé. Parties prêtes à être jointes par CRLF. */
 export function foldIcsLine(line: string): string[] {
   if (octets(line) <= 75) return [line];
   const parts: string[] = [];
@@ -59,32 +52,7 @@ export function formatIcsUtc(ms: number): string {
   );
 }
 
-export interface IcsEventLine {
-  name: string;
-  value: string;
-}
-
-/** Propriétés d'un VEVENT : UID stable, DTSTAMP, DTSTART/DTEND en UTC, SUMMARY et LOCATION échappés. */
-export function flightToIcsLines(flight: Flight, nowMs: number): IcsEventLine[] {
-  const end = flightEndPoint(flight);
-  const dtstart = Date.parse(flight.actualDeparture ?? flight.scheduledDeparture);
-  const dtend = Date.parse(flight.actualArrival ?? flight.scheduledArrival);
-  const lines: IcsEventLine[] = [
-    { name: 'UID', value: `${flight.id}@flaps` },
-    { name: 'DTSTAMP', value: formatIcsUtc(nowMs) },
-    { name: 'DTSTART', value: formatIcsUtc(dtstart) },
-    { name: 'DTEND', value: formatIcsUtc(dtend) },
-    { name: 'SUMMARY', value: escapeIcsText(`${flight.flightNumber} ${flight.origin.iata} → ${end.iata}`) },
-    { name: 'LOCATION', value: escapeIcsText(`${flight.origin.name}, ${flight.origin.city}`) },
-  ];
-  if (flight.status === 'cancelled') lines.push({ name: 'STATUS', value: 'CANCELLED' });
-  return lines;
-}
-
-/**
- * Calendrier complet, lignes séparées par CRLF et terminées par un CRLF final. Événements triés
- * par DTSTART. Les horaires sont les réels quand ils existent, les prévus sinon.
- */
+/** Calendrier complet, CRLF partout, trié par DTSTART. Horaires réels quand ils existent, prévus sinon. */
 export function buildIcsCalendar(flights: readonly Flight[], nowMs: number): string {
   const sorted = [...flights].sort((a, b) => {
     const da = Date.parse(a.actualDeparture ?? a.scheduledDeparture);
@@ -93,9 +61,17 @@ export function buildIcsCalendar(flights: readonly Flight[], nowMs: number): str
   });
   const raw: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Flaps//Carnet de vol//FR', 'CALSCALE:GREGORIAN'];
   for (const flight of sorted) {
-    raw.push('BEGIN:VEVENT');
-    for (const { name, value } of flightToIcsLines(flight, nowMs)) raw.push(`${name}:${value}`);
-    raw.push('END:VEVENT');
+    const end = flightEndPoint(flight);
+    const props: Array<[string, string]> = [
+      ['UID', `${flight.id}@flaps`],
+      ['DTSTAMP', formatIcsUtc(nowMs)],
+      ['DTSTART', formatIcsUtc(Date.parse(flight.actualDeparture ?? flight.scheduledDeparture))],
+      ['DTEND', formatIcsUtc(Date.parse(flight.actualArrival ?? flight.scheduledArrival))],
+      ['SUMMARY', escapeIcsText(`${flight.flightNumber} ${flight.origin.iata} → ${end.iata}`)],
+      ['LOCATION', escapeIcsText(`${flight.origin.name}, ${flight.origin.city}`)],
+      ...(flight.status === 'cancelled' ? ([['STATUS', 'CANCELLED']] as Array<[string, string]>) : []),
+    ];
+    raw.push('BEGIN:VEVENT', ...props.map(([n, v]) => `${n}:${v}`), 'END:VEVENT');
   }
   raw.push('END:VCALENDAR');
   const folded = raw.flatMap((line) => foldIcsLine(line));
