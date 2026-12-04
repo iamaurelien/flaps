@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type BoardingPass, parseBcbp, resolveFlightDate } from './bcbp.ts';
+import { BCBP_MAX_LENGTH, type BoardingPass, parseBcbp, resolveFlightDate } from './bcbp.ts';
 
 const NOW = Date.UTC(2026, 5, 15, 12);
 const NOMINAL = 'M1DUPONT/JEAN MR      EABC123 CDGJFKAF 0834 166Y012A0042 100';
@@ -196,6 +196,30 @@ describe('parseBcbp', () => {
     });
   });
 
+  // Regression (review of PR #14): a global toUpperCase() turned `ß` into `SS`, shifted every fixed field by one
+  // and accepted this 60-character pass as XCD→GJF on day 16. The review quoted it with 3 spaces lost after `MR`
+  // (57 characters, already rejected as truncated); both spellings are pinned here.
+  it.each([
+    [
+      'as reproduced (60 characters)',
+      'M1STRAßE/HANS MR      EABC123XCDGJFKAF 0834 166Y012A0042 100',
+      { code: 'format' },
+    ],
+    [
+      'as quoted in the review (57 characters)',
+      'M1STRAßE/HANS MR   EABC123XCDGJFKAF 0834 166Y012A0042 100',
+      { code: 'truncated' },
+    ],
+  ])('rejects a non-ASCII name instead of shifting the fields, %s', (_name, raw, error) => {
+    expect(parseBcbp(raw, NOW)).toEqual({ ok: false, error });
+  });
+
+  it('upper-cases ASCII letters only, so the length never changes', () => {
+    const ligature = `${NOMINAL.slice(0, 2)}ﬁ${NOMINAL.slice(3)}`;
+    expect(ligature).toHaveLength(60);
+    expect(parseBcbp(ligature, NOW)).toEqual({ ok: false, error: { code: 'format' } });
+  });
+
   it.each([
     ['empty input', '', { code: 'empty' }],
     ['whitespace only', ' \n ', { code: 'empty' }],
@@ -208,6 +232,15 @@ describe('parseBcbp', () => {
     ['day of year 000', NOMINAL.replace(' 166Y', ' 000Y'), { code: 'invalid', field: 'dayOfYear' }],
     ['day of year not numeric', NOMINAL.replace(' 166Y', ' ABCY'), { code: 'invalid', field: 'dayOfYear' }],
     ['variable size not hex', `${NOMINAL.slice(0, 58)}ZZ`, { code: 'invalid', field: 'variableSize' }],
+    ['declared variable part missing (FF, nothing after)', `${NOMINAL.slice(0, 58)}FF`, { code: 'truncated' }],
+    ['declared variable part one character short', `${NOMINAL.slice(0, 58)}05ABCD`, { code: 'truncated' }],
+    ['day of year padded with a space', NOMINAL.replace(' 166Y', '  66Y'), { code: 'invalid', field: 'dayOfYear' }],
+    ['day of year with a sign', NOMINAL.replace(' 166Y', ' +66Y'), { code: 'invalid', field: 'dayOfYear' }],
+    ['leg count blank', NOMINAL.replace('M1', 'M '), { code: 'invalid', field: 'legCount' }],
+    ['3-letter ICAO designator', NOMINAL.replace('AF 0834', 'AFR0834'), { code: 'invalid', field: 'carrier' }],
+    ['designator without a letter', NOMINAL.replace('AF 0834', '12 0834'), { code: 'invalid', field: 'flightNumber' }],
+    ['flight number not numeric', NOMINAL.replace('AF 0834', 'AF ABCD'), { code: 'invalid', field: 'flightNumber' }],
+    ['input longer than the bound', NOMINAL.padEnd(BCBP_MAX_LENGTH + 1, 'X'), { code: 'tooLong' }],
     [
       'day 366 without a leap year candidate',
       NOMINAL.replace(' 166Y', ' 366Y'),
@@ -215,6 +248,15 @@ describe('parseBcbp', () => {
     ],
   ])('rejects %s', (_name, raw, error) => {
     expect(parseBcbp(raw, NOW)).toEqual({ ok: false, error });
+  });
+
+  it('accepts a declared variable part that is exactly present, trailing spaces included', () => {
+    const result = parseBcbp(`${NOMINAL.slice(0, 58)}05ABC  `, NOW);
+    expect(result.ok).toBe(true);
+  });
+
+  it('accepts input at the length bound', () => {
+    expect(parseBcbp(NOMINAL.padEnd(BCBP_MAX_LENGTH, ' '), NOW).ok).toBe(true);
   });
 
   it('defaults to the current time', () => {

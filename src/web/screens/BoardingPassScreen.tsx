@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type BcbpError, parseBcbp } from '../../shared/bcbp.ts';
+import { BCBP_MAX_LENGTH, type BcbpError, parseBcbp } from '../../shared/bcbp.ts';
 import { fr } from '../../shared/i18n/fr.ts';
 import { parseFlightNumber } from '../../shared/validate.ts';
 import {
@@ -30,6 +30,8 @@ function errorMessage(error: BcbpError): string {
       return fr.boardingPass.errors.format;
     case 'truncated':
       return fr.boardingPass.errors.truncated;
+    case 'tooLong':
+      return fr.boardingPass.errors.tooLong;
     case 'invalid':
       return fr.boardingPass.errors.invalid(fr.boardingPass.errors.invalidFields[error.field]);
   }
@@ -40,8 +42,9 @@ function readBoardingPass(value: string): BcbpOutcome {
   const result = parseBcbp(value);
   if (!result.ok) return { error: errorMessage(result.error) };
   const { pass } = result;
-  const flightNumber =
-    parseFlightNumber(`${pass.carrier}${pass.flightNumber}`) ?? `${pass.carrier}${pass.flightNumber}`;
+  // parseBcbp already rejects a designator or number the add form would refuse; no raw fallback.
+  const flightNumber = parseFlightNumber(`${pass.carrier}${pass.flightNumber}`);
+  if (!flightNumber) return { error: errorMessage({ code: 'invalid', field: 'flightNumber' }) };
   const notes = [
     fr.boardingPass.imported(flightNumber, `${pass.from} → ${pass.to}`, formatLocalDateHeading(pass.date), pass.seat),
     pass.legCount > 1 ? fr.boardingPass.multiLegNote(pass.legCount) : '',
@@ -108,6 +111,8 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
           setScan('idle');
           return;
         }
+        // Stop the camera now rather than relying on the parent unmounting this screen.
+        setScan('idle');
         onParsedRef.current(outcome.prefill);
       } catch (err) {
         if (!cancelled) setScan({ failed: cameraFailure(err) });
@@ -173,6 +178,7 @@ export function BoardingPassScreen({ onParsed }: BoardingPassScreenProps) {
             name="bcbp"
             class="field-input mono bcbp-input"
             rows={4}
+            maxLength={BCBP_MAX_LENGTH}
             value={raw}
             placeholder={fr.boardingPass.manualPlaceholder}
             autoCapitalize="characters"
