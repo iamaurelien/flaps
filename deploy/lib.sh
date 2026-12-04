@@ -56,7 +56,7 @@ host_sqlite_tool() {
 # The copy is switched to journal_mode=DELETE: one self-contained file, no -wal/-shm.
 sqlite_backup() {
   local src="$1" dest="$2" tool
-  tool="$(host_sqlite_tool)"
+  tool="$(host_sqlite_tool)" || return 1
   rm -f "$dest"
   if [[ "$tool" == sqlite3 ]]; then
     # The destination sits inside single quotes of a sqlite3 dot-command.
@@ -81,7 +81,7 @@ sqlite_backup() {
 # Prints "ok" when the database passes PRAGMA integrity_check, anything else on failure.
 sqlite_check() {
   local f="$1" tool
-  tool="$(host_sqlite_tool)"
+  tool="$(host_sqlite_tool)" || return 1
   if [[ "$tool" == sqlite3 ]]; then
     sqlite3 "$f" "PRAGMA integrity_check;"
   else

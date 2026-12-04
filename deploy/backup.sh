@@ -27,10 +27,17 @@ BACKUP_DIR="${BACKUP_DIR:-./backups}"
 KEEP="${BACKUP_KEEP:-14}"
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || die "BACKUP_KEEP must be a positive integer"
 
-# Container state: true for running and restarting (a crash loop is the main reason to restore).
-container_active() {
+# Container state. "running" is enough to exec into; restore also treats "restarting" (crash loop) as active.
+container_running() {
   [[ "${FLAPS_NO_DOCKER:-0}" != "1" ]] && command -v docker >/dev/null 2>&1 &&
-    [[ -n "$(docker compose ps --status running --status restarting -q flaps 2>/dev/null)" ]]
+    [[ -n "$(docker compose ps --status running -q flaps 2>/dev/null)" ]]
+}
+container_active() {
+  container_running ||
+    {
+      [[ "${FLAPS_NO_DOCKER:-0}" != "1" ]] && command -v docker >/dev/null 2>&1 &&
+        [[ -n "$(docker compose ps --status restarting -q flaps 2>/dev/null)" ]]
+    }
 }
 
 TMP=""
@@ -76,14 +83,15 @@ cmd_backup() {
   TMP="$(mktemp "$BACKUP_DIR/.flaps-backup.XXXXXX")" # mode 600 (umask 077), removed by the EXIT trap on failure
   trap cleanup_tmp EXIT
 
-  if container_active; then
+  if container_running; then
     log "taking the snapshot inside the running container"
-    docker_snapshot "$TMP" || die "snapshot inside the container failed, nothing kept"
+    # The integrity check runs in the container too: the host may have neither sqlite3 nor Node.
+    docker_snapshot "$TMP" || die "snapshot or its integrity check failed inside the container, nothing kept"
   else
     [[ -f "$DB" ]] || die "no database at $DB"
     sqlite_backup "$DB" "$TMP"
+    [[ "$(sqlite_check "$TMP")" == "ok" ]] || die "integrity check failed on the new snapshot, nothing kept"
   fi
-  [[ "$(sqlite_check "$TMP")" == "ok" ]] || die "integrity check failed on the new snapshot, nothing kept"
   mv "$TMP" "$out"
   TMP=""
   log "backup written: $out ($(wc -c <"$out" | tr -d ' ') bytes)"
