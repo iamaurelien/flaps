@@ -293,6 +293,10 @@ export const es: Messages = {
       n === 1
         ? '1 vuelo sin localizar (aeropuerto desconocido), excluido de los totales'
         : `${n} vuelos sin localizar (aeropuerto desconocido), excluidos de los totales`,
+    notesLead: 'Fuera del total',
+    activeShort: (n: number) => `${n} en curso`,
+    cancelledShort: (n: number) => (n === 1 ? '1 cancelado' : `${n} cancelados`),
+    unlocalizedShort: (n: number) => `${n} sin localizar`,
     yearPrev: 'Año anterior',
     yearNext: 'Año siguiente',
     mapLabel: (year: number) => `Mapa de vuelos de ${year}`,

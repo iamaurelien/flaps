@@ -134,7 +134,6 @@ async function main(): Promise<void> {
     const identity = await page.evaluate<Record<string, string>>(
       `Object.fromEntries([...document.querySelectorAll('.pp-identity .pp-field')].map((f) => [f.querySelector('dt').textContent, f.querySelector('dd').textContent.trim()]))`,
     );
-    assert.equal(identity.Type, 'P');
     assert.equal(identity.Nom, 'Pilote');
     const docNumber = identity['N° du document'] ?? '';
     assert.match(docNumber, /^FL[A-Z0-9]{7}$/, `numéro décoratif: ${docNumber}`);
@@ -145,14 +144,18 @@ async function main(): Promise<void> {
 
     // ── 4. Statistiques de l'année (vols effectués seuls) ──────────────────
     const labels = await page.locator('.pp-stat .pp-label').allTextContents();
-    assert.deepEqual(labels, ['Vols', 'Distance', 'Temps de vol', 'Aéroports', 'Pays', 'Compagnies']);
+    assert.deepEqual(labels, ['Vols', 'Distance', 'Temps de vol', 'Pays'], 'quatre chiffres : vols, km, heures, pays');
     const values = (await page.locator('.pp-stat-value').allTextContents()).map((v) => v.trim());
     assert.equal(values[0], '5');
     assert.match(values[1] ?? '', /^35\s?186\s?km$/);
     assert.equal(values[2], '47 h 08');
-    assert.equal(values[3], '8');
-    assert.equal(values[4], '6');
-    assert.equal(values[5], '5');
+    assert.equal(values[3], '6');
+    const statTops = new Set(
+      await page.evaluate<number[]>(
+        `[...document.querySelectorAll('.pp-stat')].map((e) => Math.round(e.getBoundingClientRect().top))`,
+      ),
+    );
+    assert.equal(statTops.size, 1, 'une seule rangée de statistiques');
     const notes = await page.locator('.pp-notes .pp-note').allTextContents();
     assert.ok(
       notes.some((n) => /1 vol en cours/.test(n)),
@@ -162,9 +165,14 @@ async function main(): Promise<void> {
       notes.some((n) => /1 vol annulé/.test(n)),
       `note annulé: ${notes}`,
     );
-    const airlines = await page.locator('.pp-chip').allTextContents();
-    assert.equal(airlines.length, 5);
-    assert.ok(airlines.some((a) => a.includes('QF') && a.includes('Qantas') && a.includes('1 vol')));
+    // compagnies : code + nombre de vols en clair, le nom reste dans le libellé accessible
+    const airlineChips = await page.evaluate<Array<{ text: string; label: string }>>(
+      `[...document.querySelectorAll('.pp-chip')].map((e) => ({ text: e.textContent.trim(), label: e.getAttribute('aria-label') }))`,
+    );
+    assert.equal(airlineChips.length, 5);
+    const qf = airlineChips.find((a) => a.text.startsWith('QF'));
+    assert.deepEqual(qf, { text: 'QF×1', label: 'Qantas (QF), 1 vol' });
+    assert.equal(await page.locator('.pp-footer').count(), 0, 'plus de pied de page');
     assert.equal(await page.locator('.pp-year-btn:disabled').count(), 2, 'une seule année : navigation désactivée');
 
     // ── 5. Drapeaux : un par pays, nom en clair, une seule ligne défilable ─
@@ -185,7 +193,7 @@ async function main(): Promise<void> {
       assert.ok(text === emoji || text === code, `drapeau ${code}: "${text}"`);
     }
     const strip = await page.evaluate<{ wrap: string; overflowX: string }>(
-      `(() => { const s = getComputedStyle(document.querySelector('.pp-flag-strip')); return { wrap: s.flexWrap, overflowX: s.overflowX }; })()`,
+      `(() => { const s = getComputedStyle(document.querySelector('.pp-strip')); return { wrap: s.flexWrap, overflowX: s.overflowX }; })()`,
     );
     assert.deepEqual(strip, { wrap: 'nowrap', overflowX: 'auto' });
     const yTops = new Set(
@@ -194,6 +202,12 @@ async function main(): Promise<void> {
       ),
     );
     assert.equal(yTops.size, 1, 'tous les drapeaux sur une ligne');
+    const stripBox = await page.locator('.pp-strip').boundingBox();
+    assert.ok(
+      stripBox && Math.abs(stripBox.height - 34) <= 2,
+      `bande drapeaux + compagnies ≈ 34 px: ${stripBox?.height}`,
+    );
+    assert.equal(await page.locator('.pp-flag-names').count(), 0, 'pas de liste de noms en clair');
 
     // ── 6. Carte annuelle : continents, arcs, aéroports, étiquettes ────────
     const land = await page.locator('.pp-map-land').getAttribute('d');
@@ -231,7 +245,10 @@ async function main(): Promise<void> {
     assert.ok((mrz[1] ?? '').startsWith(docNumber), 'la ligne 2 reprend le numéro décoratif');
     assert.ok(/<2026</.test(mrz[1] ?? ''));
     assert.equal(await page.locator('.pp-mrz').getAttribute('aria-hidden'), 'true');
-    assert.match((await page.locator('.pp-page p.sr-only').textContent()) ?? '', /décorative.*pas lisible par machine/);
+    assert.match(
+      (await page.locator('.pp-mrz + p.sr-only').textContent()) ?? '',
+      /décorative.*pas lisible par machine/,
+    );
     const mrzFits = await page.evaluate<boolean>(
       `(() => { const m = document.querySelector('.pp-mrz'); return [...m.querySelectorAll('span')].every((s) => s.scrollWidth <= m.clientWidth); })()`,
     );
@@ -259,6 +276,20 @@ async function main(): Promise<void> {
 
     // ── 10. Export iCal ────────────────────────────────────────────────────
     assert.equal(await page.locator('a[href="/api/passport.ics"]').getAttribute('href'), '/api/passport.ics');
+    // actions dans la tête : icônes 44×44 avec libellé accessible, sans libellé visible
+    for (const [cls, name] of [
+      ['share', 'Partager la carte'],
+      ['ics', /iCal/],
+      ['close', 'Refermer le passeport'],
+    ] as const) {
+      const act = page.locator(`.pp-head .pp-act--${cls}`);
+      const box = await act.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44, `action ${cls} ≥ 44×44: ${box?.width}×${box?.height}`);
+      assert.equal(((await act.textContent()) ?? '').trim(), '', `action ${cls} sans libellé visible`);
+      assert.ok(await act.getAttribute('title'), `action ${cls} a un title`);
+      const aria = (await act.getAttribute('aria-label')) ?? '';
+      assert.ok(typeof name === 'string' ? aria === name : name.test(aria), `aria-label ${cls}: ${aria}`);
+    }
     const icsRes = await ctx.request.get(`${server.url}/api/passport.ics`);
     assert.equal(icsRes.status(), 200);
     assert.match(icsRes.headers()['content-type'] ?? '', /text\/calendar/);
@@ -271,7 +302,7 @@ async function main(): Promise<void> {
     const t0 = Date.now();
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 8000 }),
-      page.locator('button.pp-btn--primary', { hasText: 'Partager la carte' }).click(),
+      page.locator('button.pp-act--share').click(),
     ]);
     const elapsedMs = Date.now() - t0;
     assert.ok(elapsedMs <= 3000, `génération image ${elapsedMs} ms > 3 s`);
@@ -290,7 +321,7 @@ async function main(): Promise<void> {
     }
 
     // ── 12. Fermeture : bouton, focus rendu à la couverture, mémoire effacée ─
-    await page.locator('.pp-btn--ghost').click();
+    await page.locator('.pp-act--close').click();
     await waitForExpr(page, `getComputedStyle(document.querySelector('.pp-cover')).visibility === 'visible'`);
     assert.equal(await page.locator('.pp-page').isVisible(), false);
     // Strict : le focus est posé dans le même passage que le DOM (effet de mise en page). Dès que la couverture est
@@ -312,7 +343,7 @@ async function main(): Promise<void> {
       await page.evaluate<boolean>(`document.querySelector('.pp-page').contains(document.activeElement)`),
       true,
     );
-    await page.locator('.pp-btn--ghost').focus();
+    await page.locator('.pp-act--close').focus();
     await page.keyboard.press('Enter');
     await waitForExpr(page, `getComputedStyle(document.querySelector('.pp-cover')).visibility === 'visible'`);
     await page.waitForTimeout(700);
@@ -399,7 +430,7 @@ async function main(): Promise<void> {
     });
     await err.page.goto(`${server.url}/#/passport`, { waitUntil: 'networkidle' });
     await err.page.waitForSelector('.pp-stats');
-    await err.page.locator('button.pp-btn--primary', { hasText: 'Partager la carte' }).click();
+    await err.page.locator('button.pp-act--share').click();
     await err.page.waitForSelector('.notice-error[role="alert"]');
     assert.match((await err.page.locator('.notice-error').textContent()) ?? '', /Impossible de générer l’image/);
     await err.ctx.close();
@@ -414,7 +445,7 @@ async function main(): Promise<void> {
     });
     await abort.page.goto(`${server.url}/#/passport`, { waitUntil: 'networkidle' });
     await abort.page.waitForSelector('.pp-stats');
-    await abort.page.locator('button.pp-btn--primary', { hasText: 'Partager la carte' }).click();
+    await abort.page.locator('button.pp-act--share').click();
     await abort.page.waitForTimeout(800);
     assert.equal(await abort.page.locator('.notice-error').count(), 0, 'AbortError ne doit pas afficher d’erreur');
     await abort.ctx.close();
@@ -434,7 +465,7 @@ async function main(): Promise<void> {
       });
       obs.observe(book, { attributes: true, attributeFilter: ['class'] });
       document.querySelector('.pp-cover-front').click();
-      setTimeout(() => document.querySelector('.pp-btn--ghost').click(), 200);
+      setTimeout(() => document.querySelector('.pp-act--close').click(), 200);
       setTimeout(() => { reopened = true; document.querySelector('.pp-cover-front').click(); }, 250);
     })`);
     assert.ok(
@@ -453,7 +484,7 @@ async function main(): Promise<void> {
     assert.equal(await old.page.evaluate<string>(`typeof CanvasRenderingContext2D.prototype.roundRect`), 'undefined');
     const [oldDownload] = await Promise.all([
       old.page.waitForEvent('download', { timeout: 8000 }),
-      old.page.locator('button.pp-btn--primary', { hasText: 'Partager la carte' }).click(),
+      old.page.locator('button.pp-act--share').click(),
     ]);
     const oldPath = await oldDownload.path();
     assert.deepEqual(pngSize(readFileSync(oldPath)), { width: 1176, height: 1320 });

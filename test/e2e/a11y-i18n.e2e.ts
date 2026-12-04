@@ -234,9 +234,7 @@ async function main(): Promise<void> {
       'Vuelos',
       'Distancia',
       'Tiempo de vuelo',
-      'Aeropuertos',
       'Países',
-      'Aerolíneas',
     ]);
     assert.match(await page.locator('.pp-identity').innerText(), /10 JUN\.? 2026/);
     assert.equal(await page.locator('a[href="/api/passport.ics"]').getAttribute('download'), 'flaps-vuelos.ics');

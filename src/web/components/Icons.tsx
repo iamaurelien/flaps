@@ -125,3 +125,19 @@ export function ShareIcon() {
     </svg>
   );
 }
+
+export function ChevronLeftIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <path d="M15 5l-7 7 7 7" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
