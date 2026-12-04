@@ -69,6 +69,11 @@ export interface FlightList {
   past: Flight[];
 }
 
+/** Nombre total de vols du carnet (passés + en cours + à venir). */
+export function totalFlights(list: FlightList): number {
+  return list.upcoming.length + list.past.length;
+}
+
 export interface RouteLookup {
   flightNumber: string;
   airline: AirlineRef;

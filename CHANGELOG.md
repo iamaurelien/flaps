@@ -1,5 +1,12 @@
 # Changelog
 
+## [Non publié] — Compteur total de vols sur l'écran Vols (branche `flights-count-total`)
+
+- **Correctif** : le compteur split-flap en haut de l'écran Vols n'affichait que les vols à venir (2 au lieu de 5 sur un carnet de 3 passés + 2 à venir). Il affiche désormais le **total du carnet**, calculé par le helper `totalFlights()` (`src/shared/flights.ts`) sur la partition `upcoming` / `past` — les deux listes sont disjointes, un vol en cours n'est jamais compté deux fois.
+- **Libellés** : « N vol(s) au carnet » (FR) et « N vuelo(s) en el cuaderno » (ES), au vocabulaire du carnet, pour ne pas être confondu avec le compteur du Passeport, qui ne compte que les vols atterris de l'année affichée. Les compteurs des onglets À venir / Passés sont inchangés.
+- **Affichage** : largeur du split-flap adaptée de 2 à 4 chiffres (borne 9 999), comme sur le Passeport, au lieu d'un plafond silencieux à 99 alors que le libellé accessible annonçait le vrai nombre.
+- **Tests** : test unitaire de `totalFlights` (dont 0 + 0 et un vol en cours) et test e2e de l'écran qui échoue si le compteur retourne aux vols à venir (12 vols au lieu de 7), état vide `00`, i18n FR/ES 0/1/2.
+
 ## [Non publié] — Passeport ouvert sur un seul écran (branche `passport-compact`)
 
 - **Page intérieure compacte** : le passeport ouvert tient dans la hauteur de l'écran sans défilement à 430×740 (Safari, barres visibles), 430×932 (PWA) et 390×700 ; sous 700 px le défilement reste permis, sans rognage ni chevauchement avec la barre d'onglets. Hauteur de page passée de ~1 360 à 600–832 px (voir la PR pour le tableau avant/après).

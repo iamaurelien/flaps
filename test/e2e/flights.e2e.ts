@@ -150,6 +150,11 @@ async function main(): Promise<void> {
       assert.ok((await page.locator('.flight-hero').textContent())?.includes('AF1234'), 'hero shows AF1234');
       assert.ok((await page.locator('#main-content').textContent())?.includes('Annulé'), 'cancelled badge shown');
 
+      // Top counter shows the TOTAL (7 upcoming + 5 past), not just the upcoming count.
+      const seededCounter = page.locator('.board-strip .sf').last();
+      assert.equal(await seededCounter.getAttribute('aria-label'), '12 vols au carnet');
+      assert.equal((await seededCounter.textContent())?.replace(/\s/g, ''), '12');
+
       await page.getByRole('button', { name: /Passés \(5\)/ }).click();
       await page.waitForSelector('.flight-list');
       await assertNoHorizontalOverflow(page, 'seeded-past');
@@ -173,6 +178,9 @@ async function main(): Promise<void> {
       await page.goto(`${empty.url}/#/flights`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.empty-state');
       assert.ok((await page.locator('.empty-state').textContent())?.includes('Aucun vol à venir'));
+      const emptyCounter = page.locator('.board-strip .sf').last();
+      assert.equal(await emptyCounter.getAttribute('aria-label'), '0 vol au carnet');
+      assert.equal((await emptyCounter.textContent())?.replace(/\s/g, ''), '00');
       await assertNoHorizontalOverflow(page, 'empty-state');
 
       // Navigate to Add Flight

@@ -79,12 +79,12 @@ describe('i18n FR/ES parity', () => {
       }
 
       // French: 0 is singular; Spanish: 0 is plural, 1 is singular.
-      expect(fr.flights.flapCountLabel(0)).toBe('0 vol à venir');
-      expect(fr.flights.flapCountLabel(1)).toBe('1 vol à venir');
-      expect(fr.flights.flapCountLabel(2)).toBe('2 vols à venir');
-      expect(es.flights.flapCountLabel(0)).toBe('0 vuelos próximos');
-      expect(es.flights.flapCountLabel(1)).toBe('1 vuelo próximo');
-      expect(es.flights.flapCountLabel(2)).toBe('2 vuelos próximos');
+      expect(fr.flights.flapCountLabel(0)).toBe('0 vol au carnet');
+      expect(fr.flights.flapCountLabel(1)).toBe('1 vol au carnet');
+      expect(fr.flights.flapCountLabel(2)).toBe('2 vols au carnet');
+      expect(es.flights.flapCountLabel(0)).toBe('0 vuelos en el cuaderno');
+      expect(es.flights.flapCountLabel(1)).toBe('1 vuelo en el cuaderno');
+      expect(es.flights.flapCountLabel(2)).toBe('2 vuelos en el cuaderno');
       expect(fr.passport.exportIcsLabel(0)).toBe('Télécharger le calendrier au format iCal (.ics)');
       expect(fr.passport.exportIcsLabel(1)).toBe('Télécharger le calendrier de 1 vol au format iCal (.ics)');
       expect(es.passport.exportIcsLabel(0)).toBe('Descargar el calendario en formato iCal (.ics)');

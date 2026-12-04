@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import type { Flight, FlightList } from '../../shared/flights.ts';
+import { type Flight, type FlightList, totalFlights } from '../../shared/flights.ts';
 import { deleteRequest, getJson } from '../api.ts';
 import { FlightRow } from '../components/FlightRow.tsx';
 import { PlusIcon } from '../components/Icons.tsx';
@@ -164,6 +164,8 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
 
   const upcomingCount = data?.upcoming.length ?? 0;
   const pastCount = data?.past.length ?? 0;
+  const totalCount = data ? totalFlights(data) : 0;
+  const flapDigits = Math.min(Math.max(String(totalCount).length, 2), 4);
   const nextFlight = data?.upcoming[0] ?? null;
   const visibleFlights = data ? (tab === 'upcoming' ? data.upcoming : data.past) : [];
   const grouped = groupByDate(visibleFlights);
@@ -181,11 +183,11 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
       <div class="board-strip">
         <SplitFlap value={m.flights.flapTitle} length={m.flights.flapTitle.length} size="md" label={m.flights.title} />
         <SplitFlap
-          value={String(Math.min(upcomingCount, 99)).padStart(2, '0')}
-          length={2}
+          value={String(Math.min(totalCount, 9999)).padStart(flapDigits, '0')}
+          length={flapDigits}
           size="md"
           align="right"
-          label={m.flights.flapCountLabel(upcomingCount)}
+          label={m.flights.flapCountLabel(totalCount)}
         />
       </div>
 
