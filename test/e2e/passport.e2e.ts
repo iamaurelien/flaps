@@ -419,6 +419,48 @@ async function main(): Promise<void> {
     assert.equal(await abort.page.locator('.notice-error').count(), 0, 'AbortError ne doit pas afficher d’erreur');
     await abort.ctx.close();
 
+    // ── 20. Réouverture rapide : l'ancien minuteur n'écourte pas la seconde animation ─
+    const quick = await newPage(browser, server);
+    await quick.page.goto(`${server.url}/#/passport`, { waitUntil: 'networkidle' });
+    await quick.page.waitForSelector('.pp-cover-front');
+    // Séquence pilotée dans la page (aucune latence Playwright) : ouvrir à 0 ms, fermer à 200, rouvrir à 250.
+    // L'ancien minuteur (700 ms après la 1re ouverture) retirerait `is-opening` à ~700 ms au lieu de ~950 ms.
+    const removedAt = await quick.page.evaluate<number>(`new Promise((resolve) => {
+      const book = document.querySelector('.pp-book');
+      const t0 = performance.now();
+      let reopened = false;
+      const obs = new MutationObserver(() => {
+        if (reopened && !book.classList.contains('is-opening')) { obs.disconnect(); resolve(performance.now() - t0); }
+      });
+      obs.observe(book, { attributes: true, attributeFilter: ['class'] });
+      document.querySelector('.pp-cover-front').click();
+      setTimeout(() => document.querySelector('.pp-btn--ghost').click(), 200);
+      setTimeout(() => { reopened = true; document.querySelector('.pp-cover-front').click(); }, 250);
+    })`);
+    assert.ok(
+      removedAt >= 900,
+      `is-opening retiré trop tôt (${Math.round(removedAt)} ms) : l'ancien minuteur écourte la 2e ouverture`,
+    );
+    await quick.ctx.close();
+
+    // ── 21. Sans CanvasRenderingContext2D.roundRect (Safari < 16) : le partage fonctionne quand même ─
+    const old = await newPage(browser, server, {
+      reducedMotion: 'reduce',
+      init: `delete CanvasRenderingContext2D.prototype.roundRect; localStorage.setItem('flaps:passport-open','1');`,
+    });
+    await old.page.goto(`${server.url}/#/passport`, { waitUntil: 'networkidle' });
+    await old.page.waitForSelector('.pp-stats');
+    assert.equal(await old.page.evaluate<string>(`typeof CanvasRenderingContext2D.prototype.roundRect`), 'undefined');
+    const [oldDownload] = await Promise.all([
+      old.page.waitForEvent('download', { timeout: 8000 }),
+      old.page.locator('button.pp-btn--primary', { hasText: 'Partager la carte' }).click(),
+    ]);
+    const oldPath = await oldDownload.path();
+    assert.deepEqual(pngSize(readFileSync(oldPath)), { width: 1176, height: 1320 });
+    assert.ok(statSync(oldPath).size > 20_000, 'PNG non vide sans roundRect');
+    assert.equal(await old.page.locator('.notice-error').count(), 0);
+    await old.ctx.close();
+
     console.log('passport e2e OK');
   } finally {
     await browser.close();

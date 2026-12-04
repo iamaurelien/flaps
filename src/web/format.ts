@@ -30,8 +30,10 @@ export function formatLocalDateHeading(isoDate: string, locale: Locale = getActi
   return dateHeadingFmts[locale].format(ms);
 }
 
-/** Date d'émission du passeport, en majuscules comme sur un document (« 10 MARS 2026 »), jour UTC du départ. */
-export function formatIssueDate(ms: number, locale: Locale = getActiveLocale()): string {
+/** Date d'émission du passeport (jour local AAAA-MM-JJ du premier vol), en majuscules comme sur un document (« 10 MARS 2026 »). */
+export function formatIssueDate(isoDate: string, locale: Locale = getActiveLocale()): string {
+  const ms = Date.parse(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(ms)) return isoDate;
   return issueDateFmts[locale].format(ms).toLocaleUpperCase(BCP47_BY_LOCALE[locale]);
 }
 

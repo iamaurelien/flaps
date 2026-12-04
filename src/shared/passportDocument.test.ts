@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { iso3, knownIso2Codes } from './countryCodes.ts';
 import type { AirportRef, Flight } from './flights.ts';
+import { computePassportStats } from './passport.ts';
 import {
   buildMrz,
   buildPassportDocument,
@@ -8,7 +9,7 @@ import {
   flagEmoji,
   flightsOfYear,
   homeCountry,
-  issueDateMs,
+  issueDate,
   MRZ_LINE_LENGTH,
   mrzName,
   neighbourYear,
@@ -119,6 +120,11 @@ describe('années', () => {
     expect(resolveYear(years, null, 2030)).toBe(2026);
     expect(resolveYear([], null, 2030)).toBe(2030);
   });
+  it('resolveYear : « la plus récente » même si la liste n’est pas triée (non-régression : renvoyait years[0])', () => {
+    expect(resolveYear([2023, 2026, 2025], null, 2030)).toBe(2026);
+    expect(resolveYear([2023, 2026, 2025], 2024, 2030)).toBe(2026);
+    expect(resolveYear([2023, 2026, 2025], 2023, 2030)).toBe(2023);
+  });
   it('neighbourYear : prev = plus ancienne, next = plus récente (non-régression : les flèches étaient inversées)', () => {
     expect(neighbourYear(years, 2026, 'prev')).toBe(2025);
     expect(neighbourYear(years, 2025, 'prev')).toBe(2023);
@@ -148,9 +154,29 @@ describe('pays, domicile, émission', () => {
     expect(homeCountry(FLIGHTS, 2025)).toBe('US');
     expect(homeCountry(FLIGHTS, 2000)).toBeNull();
   });
-  it('issueDateMs : départ du premier vol effectué de l’année', () => {
-    expect(issueDateMs(FLIGHTS, 2026)).toBe(Date.parse('2026-03-10T08:00:00.000Z'));
-    expect(issueDateMs(FLIGHTS, 2000)).toBeNull();
+  it('issueDate : jour local du premier vol effectué de l’année', () => {
+    expect(issueDate(FLIGHTS, 2026)).toBe('2026-03-10');
+    expect(issueDate(FLIGHTS, 2000)).toBeNull();
+  });
+  it('issueDate : jour LOCAL du départ, pas le jour UTC (non-régression : 31 déc. 2025 pour un vol du 1er janv. 2026 à UTC+14)', () => {
+    const KIRITIMATI = { ...ap('CXI', 'KI', 1.99, -157.35), tz: 'Pacific/Kiritimati' }; // UTC+14
+    const flights = [
+      flight({
+        id: 'NY',
+        origin: KIRITIMATI,
+        destination: ap('HNL', 'US', 21.32, -157.92),
+        flightDate: '2026-01-01', // départ local 00:30 le 1er janvier
+        scheduledDeparture: '2025-12-31T10:30:00.000Z', // = 2026-01-01 00:30 à UTC+14
+        scheduledArrival: '2025-12-31T14:30:00.000Z',
+      }),
+    ];
+    expect(issueDate(flights, 2026)).toBe('2026-01-01');
+    expect(issueDate(flights, 2025)).toBeNull();
+    const doc = buildPassportDocument(flights, 2026, { displayName: 'Ana García', seed: 'u', fallbackName: 'V' });
+    expect(doc.year).toBe(2026);
+    expect(doc.issued).toBe('2026-01-01');
+    expect(doc.mrz[1]).toContain('<2026<260101<');
+    expect(doc.mrz[1]).not.toContain('251231');
   });
 });
 
@@ -181,7 +207,7 @@ describe('buildMrz', () => {
     home: 'ES',
     countries: ['ES', 'FR', 'US', 'JP'],
     year: 2026,
-    issuedMs: Date.parse('2026-03-10T08:00:00Z'),
+    issued: '2026-03-10',
     docNumber: 'FLAB12CD3',
   };
 
@@ -205,7 +231,7 @@ describe('buildMrz', () => {
   });
 
   it('domicile inconnu : XXX ; sans date : remplissage', () => {
-    const [l1, l2] = buildMrz({ ...base, name: 'Pilote', home: null, countries: [], issuedMs: null });
+    const [l1, l2] = buildMrz({ ...base, name: 'Pilote', home: null, countries: [], issued: null });
     expect(l1.startsWith('P<XXXPILOTE<<')).toBe(true);
     expect(l2.startsWith('FLAB12CD3<2026<<<<<<<')).toBe(true);
   });
@@ -277,5 +303,44 @@ describe('buildPassportDocument', () => {
     expect(buildPassportDocument(FLIGHTS, 2026, identity).docNumber).toBe(
       buildPassportDocument(FLIGHTS, 2025, identity).docNumber,
     );
+  });
+});
+
+describe('années proposées (stats.years)', () => {
+  const withOddYears: Flight[] = [
+    ...FLIGHTS,
+    flight({ id: 'C24', status: 'cancelled', flightDate: '2024-02-02' }),
+    flight({ id: 'F27', status: 'scheduled', flightDate: '2027-01-05' }),
+  ];
+
+  it('inclut une année qui ne compte qu’un vol annulé, sans toucher aux totaux (non-régression : note inatteignable)', () => {
+    const base = computePassportStats(FLIGHTS);
+    const stats = computePassportStats(withOddYears);
+    expect(stats.years).toEqual([2026, 2025, 2024]);
+    expect(stats.flownYears).toEqual([2026, 2025]);
+    expect(stats.flightCount).toBe(base.flightCount);
+    expect(stats.totalKm).toBe(base.totalKm);
+    expect(stats.flightMs).toBe(base.flightMs);
+    expect(stats.countries).toEqual(base.countries);
+    expect(stats.cancelledCount).toBe(base.cancelledCount + 1);
+  });
+
+  it('un vol seulement programmé n’ouvre pas d’année ; un vol en cours si', () => {
+    expect(computePassportStats([flight({ id: 'F', status: 'scheduled', flightDate: '2027-01-05' })]).years).toEqual(
+      [],
+    );
+    expect(computePassportStats([flight({ id: 'ACT', status: 'active', flightDate: '2028-03-01' })]).years).toEqual([
+      2028,
+    ]);
+  });
+
+  it('le document de cette année affiche la note « annulé » avec des totaux à zéro', () => {
+    const doc = buildPassportDocument(withOddYears, 2024, { displayName: 'Ana', seed: 'u', fallbackName: 'V' });
+    expect(doc.stats.cancelledCount).toBe(1);
+    expect(doc.stats.flightCount).toBe(0);
+    expect(doc.map.flightCount).toBe(0);
+    expect(doc.countries).toEqual([]);
+    expect(doc.issued).toBeNull();
+    expect(doc.mrz[0]).toHaveLength(MRZ_LINE_LENGTH);
   });
 });

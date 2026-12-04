@@ -103,7 +103,11 @@ async function main(): Promise<void> {
   const srv = await startTestServer(true);
   try {
     // 1. Audit unauthenticated AuthScreen
-    const unauthCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const unauthCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block', // l'installation du SW peut recharger la page en pleine mesure (flake « Execution context was destroyed »)
+    });
     const unauthPage = await unauthCtx.newPage();
     await unauthPage.goto(`${srv.url}/`, { waitUntil: 'networkidle' });
     await unauthPage.waitForSelector('h1');

@@ -23,8 +23,14 @@ export interface PassportStats {
   countries: string[];
   /** Compagnies distinctes (code IATA), triées par code. */
   airlines: AirlineStat[];
-  /** Années des vols effectués, triées décroissantes. */
+  /**
+   * Années à proposer dans le navigateur d'années, triées décroissantes : toute année qui compte au moins un vol
+   * effectué, en cours ou annulé (pour que les notes « non compté » restent lisibles). Un vol seulement programmé
+   * n'ouvre pas d'année. Les totaux, eux, ne changent pas.
+   */
   years: number[];
+  /** Années comptant au moins un vol effectué et localisé, triées décroissantes (année affichée par défaut). */
+  flownYears: number[];
 }
 
 /** Un aéroport est localisable s'il a un pays et des coordonnées (le repli du repo met country:'', lat:0, lon:0). */
@@ -88,8 +94,10 @@ export function computePassportStats(flights: readonly Flight[]): PassportStats 
   const countries = new Set<string>();
   const airlines = new Map<string, AirlineStat>();
   const years = new Set<number>();
+  const flownYears = new Set<number>();
 
   for (const flight of flights) {
+    if (flight.status !== 'scheduled') years.add(Number(flight.flightDate.slice(0, 4)));
     if (flight.status === 'cancelled') {
       cancelledCount += 1;
       continue;
@@ -109,7 +117,7 @@ export function computePassportStats(flights: readonly Flight[]): PassportStats 
     flightMs += flightDurationMs(flight);
     countries.add(flight.origin.country);
     countries.add(end.country);
-    years.add(Number(flight.flightDate.slice(0, 4)));
+    flownYears.add(Number(flight.flightDate.slice(0, 4)));
     const prev = airlines.get(flight.airline.iata);
     if (prev) {
       prev.flights += 1;
@@ -129,5 +137,6 @@ export function computePassportStats(flights: readonly Flight[]): PassportStats 
     countries: [...countries].sort(),
     airlines: [...airlines.values()].sort((a, b) => a.iata.localeCompare(b.iata)),
     years: [...years].sort((a, b) => b - a),
+    flownYears: [...flownYears].sort((a, b) => b - a),
   };
 }

@@ -1,13 +1,6 @@
 import { iso3 } from './countryCodes.ts';
 import type { Flight } from './flights.ts';
-import {
-  computePassportStats,
-  flightDepartureMs,
-  flightEndPoint,
-  flightsForYear,
-  isLocatable,
-  type PassportStats,
-} from './passport.ts';
+import { computePassportStats, flightEndPoint, flightsForYear, isLocatable, type PassportStats } from './passport.ts';
 import { buildYearMap, type YearMap } from './passportMap.ts';
 
 /**
@@ -24,10 +17,10 @@ const SERVER_DEFAULT_NAME = 'Owner';
 
 // ── Années ────────────────────────────────────────────────────────────────────
 
-/** Année demandée si elle existe dans la liste, sinon la plus récente, sinon `fallback`. */
+/** Année demandée si elle existe dans la liste, sinon la plus récente (la liste n'a pas besoin d'être triée), sinon `fallback`. */
 export function resolveYear(years: readonly number[], selected: number | null, fallback: number): number {
   if (selected !== null && years.includes(selected)) return selected;
-  return years[0] ?? fallback;
+  return years.length > 0 ? Math.max(...years) : fallback;
 }
 
 /** Année voisine dans la liste (triée par ordre décroissant) : `prev` = plus ancienne, `next` = plus récente ; `null` en bout de liste. */
@@ -85,10 +78,13 @@ export function homeCountry(flights: readonly Flight[], year: number): string | 
   return best;
 }
 
-/** Date d'émission : départ du premier vol effectué de l'année (ms UTC), `null` sans vol. */
-export function issueDateMs(flights: readonly Flight[], year: number): number | null {
-  const first = localizedFlown(flights, year)[0];
-  return first ? flightDepartureMs(first) : null;
+/**
+ * Date d'émission : jour LOCAL (AAAA-MM-JJ) du départ du premier vol effectué de l'année, c'est-à-dire sa
+ * `flightDate`. Jamais le jour UTC du départ : un vol parti le 1er janvier 00 h 30 à UTC+14 est du 1er janvier
+ * 2026 (comme l'année du document), pas du 31 décembre 2025. `null` sans vol.
+ */
+export function issueDate(flights: readonly Flight[], year: number): string | null {
+  return localizedFlown(flights, year)[0]?.flightDate ?? null;
 }
 
 // ── Identité décorative ───────────────────────────────────────────────────────
@@ -151,8 +147,8 @@ export interface MrzInput {
   /** Pays visités (alpha-2), dans l'ordre à afficher. */
   countries: readonly string[];
   year: number;
-  /** Date d'émission, ms UTC (`null` : remplissage). */
-  issuedMs: number | null;
+  /** Date d'émission, jour local AAAA-MM-JJ (`null` : remplissage). */
+  issued: string | null;
   docNumber: string;
 }
 
@@ -160,11 +156,9 @@ function pad(text: string): string {
   return text.slice(0, MRZ_LINE_LENGTH).padEnd(MRZ_LINE_LENGTH, FILLER);
 }
 
-function yymmdd(ms: number | null): string {
-  if (ms === null) return FILLER.repeat(6);
-  const d = new Date(ms);
-  const yy = String(d.getUTCFullYear() % 100).padStart(2, '0');
-  return `${yy}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+function yymmdd(isoDate: string | null): string {
+  const m = isoDate ? /^\d{2}(\d{2})-(\d{2})-(\d{2})$/.exec(isoDate) : null;
+  return m ? `${m[1]}${m[2]}${m[3]}` : FILLER.repeat(6);
 }
 
 /**
@@ -187,7 +181,7 @@ export function buildMrz(input: MrzInput): [string, string] {
   if (body.length > room) body = surname.slice(0, room);
   const line1 = pad(`${prefix}${body.replace(/<+$/, '')}`);
 
-  const head = `${input.docNumber}${FILLER}${input.year}${FILLER}${yymmdd(input.issuedMs)}`;
+  const head = `${input.docNumber}${FILLER}${input.year}${FILLER}${yymmdd(input.issued)}`;
   let line2 = head;
   for (const country of input.countries) {
     const next = `${line2}${FILLER}${iso3(country)}`;
@@ -206,7 +200,8 @@ export interface PassportDocument {
   /** Pays visités, dans l'ordre de première visite. */
   countries: string[];
   home: string | null;
-  issuedMs: number | null;
+  /** Jour local AAAA-MM-JJ du premier vol effectué de l'année. */
+  issued: string | null;
   docNumber: string;
   name: string;
   mrz: [string, string];
@@ -230,7 +225,7 @@ export function buildPassportDocument(
   const name = ownerName(identity.displayName, identity.fallbackName);
   const countries = visitedCountries(flights, year);
   const home = homeCountry(flights, year);
-  const issuedMs = issueDateMs(flights, year);
+  const issued = issueDate(flights, year);
   const docNumber = documentNumber(identity.seed || name);
   return {
     year,
@@ -238,9 +233,9 @@ export function buildPassportDocument(
     map: buildYearMap(flights, year),
     countries,
     home,
-    issuedMs,
+    issued,
     docNumber,
     name,
-    mrz: buildMrz({ name, home, countries, year, issuedMs, docNumber }),
+    mrz: buildMrz({ name, home, countries, year, issued, docNumber }),
   };
 }

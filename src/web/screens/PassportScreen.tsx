@@ -58,6 +58,7 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
   const coverRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
+  const openingTimer = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,6 +76,13 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
     void load();
   }, [load]);
 
+  useEffect(
+    () => () => {
+      if (openingTimer.current !== null) window.clearTimeout(openingTimer.current);
+    },
+    [],
+  );
+
   // Le focus suit l'ouverture (titre du document) et la fermeture (couverture), jamais au premier rendu.
   // En effet de mise en page : le focus bouge dans le même passage que le DOM, sans image intermédiaire où
   // le bouton « Refermer » (devenu inerte) l'aurait perdu au profit de <body>.
@@ -91,8 +99,13 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
   }, [open]);
 
   const flights = useMemo(() => (data ? [...data.upcoming, ...data.past] : []), [data]);
-  const years = useMemo(() => computePassportStats(flights).years, [flights]);
-  const year = resolveYear(years, selectedYear, new Date().getUTCFullYear());
+  const yearLists = useMemo(() => {
+    const { years, flownYears } = computePassportStats(flights);
+    return { years, flownYears };
+  }, [flights]);
+  const { years } = yearLists;
+  // par défaut : l'année la plus récente où l'on a réellement volé (pas une année qui ne compte qu'un vol annulé)
+  const year = resolveYear(years, selectedYear ?? yearLists.flownYears[0] ?? null, new Date().getUTCFullYear());
   const doc = useMemo(
     () =>
       buildPassportDocument(flights, year, {
@@ -111,8 +124,16 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
   function toggle(next: boolean): void {
     setOpen(next);
     writePassportOpen(next);
+    // un seul minuteur à la fois : une ouverture rapide après une autre ne doit pas être écourtée par l'ancien
+    if (openingTimer.current !== null) window.clearTimeout(openingTimer.current);
+    openingTimer.current = null;
     setOpening(next);
-    if (next) window.setTimeout(() => setOpening(false), 700);
+    if (next) {
+      openingTimer.current = window.setTimeout(() => {
+        openingTimer.current = null;
+        setOpening(false);
+      }, 700);
+    }
   }
 
   async function handleShare(): Promise<void> {
@@ -259,9 +280,9 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
                       </span>
                     </Field>
                     <Field label={m.passport.identIssued}>
-                      {doc.issuedMs !== null ? (
+                      {doc.issued !== null ? (
                         <span class="pp-mono" translate={false}>
-                          {formatIssueDate(doc.issuedMs, locale)}
+                          {formatIssueDate(doc.issued, locale)}
                         </span>
                       ) : (
                         <span aria-hidden="true">—</span>

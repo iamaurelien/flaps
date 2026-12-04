@@ -6,7 +6,7 @@
 - **Page intérieure** : papier de sécurité généré par le code (guilloche turquoise/or/violet, rosette, micro-texte, trame de points, moins de 40 nœuds), bloc identité (type P, domicile, numéro décoratif déterministe, date d'émission = premier vol de l'année), statistiques en grande typographie (vols, distance, temps de vol, aéroports, pays, compagnies), bande de drapeaux, **MRZ décorative** (non scannable, aucun vrai numéro), export iCal et partage intégrés.
 - **Carte annuelle lisible** : silhouette des continents Natural Earth 110 m (domaine public, 4,6 Ko gzip, `docs/LAND.md`), arcs en dégradé avec halo, étiquettes IATA sans chevauchement.
 - **Image de partage** : poster portrait 1176 × 1320 (mêmes continents, arcs, guilloche, drapeaux, statistiques, nom et MRZ).
-- **Correctif** : les flèches de navigation d'année étaient inversées. Les statistiques sont maintenant celles de l'année affichée.
+- **Correctifs** : flèches d'année inversées ; `resolveYear` ne renvoyait pas l'année la plus récente sur une liste non triée ; date d'émission et MRZ donnent le jour local du premier vol (et non le jour UTC) ; une année qui ne compte qu'un vol annulé ou en cours est consultable ; minuteur d'ouverture nettoyé ; image de partage sans `roundRect` (Safari < 16). Les statistiques sont celles de l'année affichée.
 - Écran chargé à la demande : JS initial 41,31 → 39,30 Ko gzip. FR/ES complets, e2e Passeport étendu, ADR 0010.
 
 ## [0.1.0] — prêt pour tag (à poser après merge J9 et passe iPhone)

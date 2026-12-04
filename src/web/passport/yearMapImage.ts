@@ -94,6 +94,30 @@ function readPalette(root: Element): Palette {
   };
 }
 
+/**
+ * Rectangle arrondi. `CanvasRenderingContext2D.roundRect` n'existe que depuis Safari 16 / Chrome 99 : sans lui
+ * (iOS plus ancien), on trace les mêmes coins avec `arcTo` plutôt que d'échouer au partage.
+ */
+export function roundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function polyline(ctx: CanvasRenderingContext2D, d: string): void {
   ctx.stroke(new Path2D(d));
 }
@@ -278,7 +302,7 @@ export async function renderYearMapPng(doc: PassportDocument, input: ShareImageI
   const mapTop = layout.mapTop / S;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(left, mapTop, MAP_WIDTH, MAP_HEIGHT, 4);
+  roundedRect(ctx, left, mapTop, MAP_WIDTH, MAP_HEIGHT, 4);
   ctx.clip();
   ctx.fillStyle = p.ocean;
   ctx.fillRect(left, mapTop, MAP_WIDTH, MAP_HEIGHT);
@@ -343,7 +367,7 @@ export async function renderYearMapPng(doc: PassportDocument, input: ShareImageI
   ctx.globalAlpha = 0.6;
   ctx.lineWidth = 0.7;
   ctx.beginPath();
-  ctx.roundRect(left, mapTop, MAP_WIDTH, MAP_HEIGHT, 4);
+  roundedRect(ctx, left, mapTop, MAP_WIDTH, MAP_HEIGHT, 4);
   ctx.stroke();
   ctx.globalAlpha = 1;
 
