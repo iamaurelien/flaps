@@ -149,6 +149,8 @@ jobs:
         timeout-minutes: 10
       - run: npm run test:e2e:sheet
         timeout-minutes: 5
+      - run: npm run test:e2e:passport
+        timeout-minutes: 5
       # Measure `main` first with the same protocol
       # (200 arcs, CPU x2, 3 runs, no plane/sheet). Blocking: median of 3 <= 33 ms (shared phase and with the
       # sheet open). The +15 % comparison to main's median is printed only (software WebGL is not a GPU).
