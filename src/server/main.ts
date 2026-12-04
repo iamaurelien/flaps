@@ -8,6 +8,7 @@ import { type Config, ConfigError, loadConfig } from './config.ts';
 import { openDatabase } from './db/sqlite.ts';
 import { FlightRepo } from './flights/repo.ts';
 import { createLogger } from './logger.ts';
+import { PushService, PushStore } from './push/service.ts';
 import { createRuntime } from './runtime.ts';
 
 async function main(): Promise<void> {
@@ -36,6 +37,12 @@ async function main(): Promise<void> {
     const seeded = await seedFakeFlights(repo, airports, new Date());
     if (seeded > 0) logger.info('fake_flights_seeded', { count: seeded });
   }
+  const push = new PushService({
+    store: new PushStore(db, Date.now),
+    vapid: config.vapid,
+    origin: config.origin,
+    logger,
+  });
   const app = createApp({
     config,
     logger,
@@ -45,6 +52,7 @@ async function main(): Promise<void> {
     airports,
     lookup,
     weather,
+    push,
     serveStatic: config.serveStatic,
   });
 

@@ -7,5 +7,5 @@
     "types": [],
     "noEmit": true
   },
-  "include": ["routing.ts", "sw.ts"]
+  "include": ["routing.ts", "push.ts", "sw.ts"]
 }

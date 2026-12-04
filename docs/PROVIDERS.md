@@ -13,6 +13,13 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   `User-Agent` (`Flaps/<version> (self-hosted)`), a SQLite cache (7 days for 200, 24 h for 404; key `adsbdb:v2:` since J4, the cached route carries the callsign) and a
   persistent quota of 400 requests per UTC day checked before every call. The result is only a
   suggestion: the user confirms origin and destination before saving the flight.
+- `web.push.apple.com` — Web Push delivery (Safari / iOS Home Screen PWA) via VAPID (ES256) and
+  RFC 8291 `aes128gcm` encrypted Declarative Web Push payloads for tracked flight takeoff/landing
+  transitions only (no PNR or personal data).
+- `fcm.googleapis.com` — Web Push delivery (Chromium / Android / desktop Chrome) using the same
+  VAPID and `aes128gcm` encrypted payload format.
+- `updates.push.services.mozilla.com` — Web Push delivery (Firefox) using the same VAPID and
+  `aes128gcm` encrypted payload format.
 
 - `api.adsb.lol` — live position of a tracked flight when `FLAPS_PROVIDER=adsblol` (ADS-B community feed,
   ODbL, no key): server-side GET of `https://api.adsb.lol/v2/callsign/{callsign}` with the ICAO callsign

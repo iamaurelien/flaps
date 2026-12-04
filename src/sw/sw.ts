@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { focusOrOpenFlightWindow, showDeclarativePushNotification } from './push.ts';
 import { classifyRequest } from './routing.ts';
 
 declare const __CACHE_VERSION__: string;
@@ -64,4 +65,19 @@ sw.addEventListener('fetch', (event) => {
       });
     }),
   );
+});
+
+sw.addEventListener('push', (event) => {
+  try {
+    const shown = showDeclarativePushNotification(event.data?.json(), sw.location.origin, sw.registration);
+    if (shown) event.waitUntil(shown);
+  } catch {
+    // Ignore malformed push payloads.
+  }
+});
+
+sw.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const nav = (event.notification.data as { navigate?: unknown } | null)?.navigate;
+  event.waitUntil(focusOrOpenFlightWindow(nav, sw.location.origin, sw.clients));
 });

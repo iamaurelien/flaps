@@ -56,6 +56,9 @@ reference for the remaining variables, all read by the server unless noted:
 | `FLAPS_DATA_DIR` | `./data` | Read by `docker-compose.yml` only, not by the app: host directory mounted as `/app/data`. The backup and rollback commands below assume the default |
 | `FLAPS_SEED_FAKE` | `0` | Development and demos only: with `FLAPS_PROVIDER=fake`, insert the 12 deterministic flights at startup (idempotent). Never set it in a real installation |
 | `FLAPS_NOW` | unset | Development and tests only: freezes the clock of the `fake` provider (ISO 8601 date, e.g. `2026-06-15T12:00:00.000Z`) for deterministic tests and screenshots. Never set it in a real installation |
+| `FLAPS_VAPID_PUBLIC_KEY` | unset | Optional Web Push VAPID public key (P-256 base64url). Generate with `npm run generate-vapid` or `docker compose exec flaps node dist/server/cli.js generate-vapid` |
+| `FLAPS_VAPID_PRIVATE_KEY` | unset | Optional Web Push VAPID private key (32-byte scalar base64url). Must be set together with public key and subject; never commit |
+| `FLAPS_VAPID_SUBJECT` | unset | Optional VAPID contact URI (`https://flaps.example.com` or `mailto:...`). Required when VAPID keys are set |
 
 The container runs as the unprivileged `node` user (uid 1000). The data directory must be writable by it:
 

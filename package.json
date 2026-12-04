@@ -16,6 +16,7 @@
     "build:web": "vite build && node scripts/build-sw.ts && node scripts/verify-sw.ts",
     "start": "node --env-file-if-exists=.env dist/server/main.js",
     "approve-setup": "node --env-file-if-exists=.env src/server/cli.ts approve-setup",
+    "generate-vapid": "node src/server/cli.ts generate-vapid",
     "lint": "biome check . && npm run typecheck",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json && tsc -p src/sw/tsconfig.json",
     "test": "vitest run",

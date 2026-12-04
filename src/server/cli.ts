@@ -1,11 +1,20 @@
 import { AuthStore } from './auth/store.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { openDatabase } from './db/sqlite.ts';
+import { generateVapidKeys } from './push/vapid.ts';
 
 function run(): void {
   const command = process.argv[2];
+  if (command === 'generate-vapid') {
+    const keys = generateVapidKeys();
+    process.stdout.write(`FLAPS_VAPID_PUBLIC_KEY=${keys.publicKey}\n`);
+    process.stdout.write(`FLAPS_VAPID_PRIVATE_KEY=${keys.privateKey}\n`);
+    process.stdout.write('# Set FLAPS_VAPID_SUBJECT to your https:// ORIGIN or a mailto: address.\n');
+    return;
+  }
+
   if (command !== 'approve-setup') {
-    process.stderr.write('Usage: npm run approve-setup\n');
+    process.stderr.write('Usage: npm run approve-setup | npm run generate-vapid\n');
     process.exit(1);
   }
 

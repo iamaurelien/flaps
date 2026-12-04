@@ -12,6 +12,17 @@ export function parseRoute(hash: string): RouteId {
   return 'flights';
 }
 
+export function parseFlightFocusId(hash: string): string | null {
+  const cleaned = (hash.replace(/^#\/?/, '').split(/[?#]/)[0] ?? '').replace(/\/+$/, '');
+  const seg = cleaned.startsWith('flights/') ? cleaned.slice(8) : '';
+  if (!seg || seg === 'new' || seg.includes('/')) return null;
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return null;
+  }
+}
+
 export function routeHref(route: RouteId): string {
   return route === 'flights-new' ? '#/flights/new' : `#/${route}`;
 }
@@ -27,14 +38,15 @@ export function navigate(route: RouteId): void {
   }
 }
 
-export function useRoute(): RouteId {
-  const [route, setRoute] = useState<RouteId>(() => parseRoute(window.location.hash));
-
+function useHashValue<T>(parse: (hash: string) => T): T {
+  const [val, setVal] = useState<T>(() => parse(window.location.hash));
   useEffect(() => {
-    const onHashChange = () => setRoute(parseRoute(window.location.hash));
+    const onHashChange = () => setVal(parse(window.location.hash));
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
-  return route;
+  }, [parse]);
+  return val;
 }
+
+export const useRoute = (): RouteId => useHashValue(parseRoute);
+export const useFlightFocusId = (): string | null => useHashValue(parseFlightFocusId);
