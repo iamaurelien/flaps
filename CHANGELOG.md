@@ -1,11 +1,6 @@
 # Changelog
 
 ## [Non publié] — Refonte du Passeport (branche `passport-document`)
-## [Non publié] — Globe sphérique (branches `globe-sphere`, `globe-framing`)
-
-- **Lecture sphérique** : vue d'ensemble plafonnée (`GLOBE_OVERVIEW_MAX_ZOOM = 2.8`, ajusté au viewport et à `cos(lat)`), biais polaire du centroïde 3D corrigé, halo d'atmosphère et ombrage de limbe en `multiply` qui laissent les continents lisibles, arcs géodésiques densifiés (segment cible 60 km) et rubans 3D élevés (340 km de croisière) dont le hit-test suit le ruban.
-- **Cadrage** : la sphère occupe ~93 % de la largeur utile au lieu d'être rognée ; vol unique, clusters et sélection d'un vol gardent leur cadrage. Coût pire cas du solveur ramené de 175–359 ms à 2,6–6,8 ms, avec une garde de test déterministe.
-- **Tests** : e2e globe étendu (extrémités dans le cadre paddé, zoom sous le plafond), budget perf 33 ms conservé, 4 813 comparaisons bit-à-bit garantissant l'absence de régression de cadrage.
 
 - **Document de voyage** : l'onglet Passeport s'ouvre sur une **couverture** (emblème globe + avion, titre, nom du propriétaire) qui pivote en 3D (~640 ms) pour révéler la **page d'identité** ; état mémorisé, bouton « Refermer », focus géré, fondu simple sous `prefers-reduced-motion`.
 - **Page intérieure** : papier de sécurité généré par le code (guilloche turquoise/or/violet, rosette, micro-texte, trame de points, moins de 40 nœuds), bloc identité (type P, domicile, numéro décoratif déterministe, date d'émission = premier vol de l'année), statistiques en grande typographie (vols, distance, temps de vol, aéroports, pays, compagnies), bande de drapeaux, **MRZ décorative** (non scannable, aucun vrai numéro), export iCal et partage intégrés.
@@ -13,6 +8,12 @@
 - **Image de partage** : poster portrait 1176 × 1320 (mêmes continents, arcs, guilloche, drapeaux, statistiques, nom et MRZ).
 - **Correctifs** : flèches d'année inversées ; `resolveYear` ne renvoyait pas l'année la plus récente sur une liste non triée ; date d'émission et MRZ donnent le jour local du premier vol (et non le jour UTC) ; une année qui ne compte qu'un vol annulé ou en cours est consultable ; minuteur d'ouverture nettoyé ; image de partage sans `roundRect` (Safari < 16). Les statistiques sont celles de l'année affichée.
 - Écran chargé à la demande : JS initial 41,31 → 39,30 Ko gzip. FR/ES complets, e2e Passeport étendu, ADR 0010.
+
+## [Non publié] — Globe sphérique (branches `globe-sphere`, `globe-framing`)
+
+- **Lecture sphérique** : vue d'ensemble plafonnée (`GLOBE_OVERVIEW_MAX_ZOOM = 2.8`, ajusté au viewport et à `cos(lat)`), biais polaire du centroïde 3D corrigé, halo d'atmosphère et ombrage de limbe en `multiply` qui laissent les continents lisibles, arcs géodésiques densifiés (segment cible 60 km) et rubans 3D élevés (340 km de croisière) dont le hit-test suit le ruban.
+- **Cadrage** : la sphère occupe ~93 % du petit côté de l'écran (la largeur en portrait) au lieu d'être rognée ; vol unique, clusters et sélection d'un vol gardent leur cadrage. Coût pire cas du solveur ramené de 175–359 ms à 2,6–6,8 ms, avec une garde de test déterministe.
+- **Tests** : e2e globe étendu (extrémités dans le cadre paddé, zoom sous le plafond), budget perf 33 ms conservé, 4 813 comparaisons bit-à-bit avant/après le bornage du pire cas, cadrage inchangé.
 
 ## [0.1.0] — prêt pour tag (à poser après merge J9 et passe iPhone)
 
