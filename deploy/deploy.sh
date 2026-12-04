@@ -18,10 +18,7 @@ command -v docker >/dev/null 2>&1 || die "docker not found"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 plugin not found"
 command -v curl >/dev/null 2>&1 || die "curl not found"
 
-PORT="${PORT:-$(env_value PORT)}"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${PORT:-8791}/healthz}"
-HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
-[[ "$HEALTH_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "HEALTH_TIMEOUT must be a positive integer"
+HEALTH_URL="$(health_url)"
 
 IMAGE="$(docker compose config --images | head -n 1)"
 [[ -n "$IMAGE" ]] || die "cannot resolve the image name from docker-compose.yml"
@@ -29,19 +26,14 @@ PREVIOUS="${IMAGE%:*}:previous"
 
 image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
 
-wait_healthy() {
-  local waited=0
-  while ((waited < HEALTH_TIMEOUT)); do
-    if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1; then
-      log "healthy after ${waited}s ($HEALTH_URL)"
-      return 0
-    fi
-    sleep 1
-    waited=$((waited + 1))
-  done
-  log "no healthy answer from $HEALTH_URL within ${HEALTH_TIMEOUT}s; last container logs:"
-  docker compose logs --tail 30 flaps >&2 || true
-  return 1
+# Image id of the container that is running now AND answers /healthz; empty when there is none.
+# (Not the tag on disk: after a failed deploy the tag points to the broken build.)
+running_healthy_image() {
+  local cid
+  cid="$(docker compose ps --status running -q flaps 2>/dev/null | head -n 1)"
+  [[ -n "$cid" ]] || return 0
+  curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1 || return 0
+  docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true
 }
 
 cmd_deploy() {
@@ -68,7 +60,8 @@ cmd_deploy() {
   fi
 
   local old_id new_id
-  old_id="$(image_id "$IMAGE")"
+  old_id="$(running_healthy_image)"
+  [[ -n "$old_id" ]] || log "no healthy running container: $PREVIOUS is left as it is"
   log "building $IMAGE"
   docker compose build || die "build failed, the running container is untouched"
   new_id="$(image_id "$IMAGE")"

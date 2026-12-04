@@ -57,6 +57,7 @@ cd flaps
 
 ```bash
 cp .env.example .env
+chmod 600 .env   # the file will hold secrets (VAPID private key): readable by you only
 ```
 
 Edit `.env`. Every variable is documented in [.env.example](../.env.example); the ones that matter for
@@ -101,7 +102,19 @@ sudo chown 1000:1000 data   # skip if your own uid is 1000
 
 Pick one of the two usual layouts. On a blank server with no proxy yet, the shortest path is Caddy
 (automatic Let's Encrypt certificate, needs ports 80 and 443 open and the DNS record in place):
-`sudo apt-get install -y caddy`, put the Caddy block of option A in `/etc/caddy/Caddyfile`, then
+the `caddy` package is not in the default Debian 12 or Ubuntu 22.04/24.04 repositories, so add the
+official Caddy APT repository (same commands for Debian and Ubuntu):
+
+```bash
+sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
+sudo apt-get update && sudo apt-get install -y caddy
+```
+
+The package ships a default `/etc/caddy/Caddyfile` with a `:80` site that serves a test page. Replace
+its whole content with the Caddy block of option A (do not add it below the `:80` block), then
 `sudo systemctl reload caddy`. On a host that already runs a proxy, add a site to it instead and
 leave its other sites alone.
 
@@ -203,7 +216,8 @@ database (or a backup), by design.
 ### Optional: push notifications (VAPID)
 
 Takeoff and landing notifications need a VAPID keypair. Generate it in the running container and put the
-three values in `.env`; the keys are secrets, never commit them:
+three values in `.env`; the keys are secrets, never commit them and keep `.env` at mode `600` (`chmod 600 .env` again if you
+re-created the file):
 
 ```bash
 docker compose exec flaps node dist/server/cli.js generate-vapid   # prints the two keys
@@ -216,9 +230,11 @@ Then enable notifications in the app Settings (iPhone: install the PWA to the ho
 ## 5. Backup
 
 Everything lives in `data/flaps.db` (SQLite, WAL mode). Never copy a live WAL database with `cp`:
-the latest pages may still sit in `flaps.db-wal`. `deploy/backup.sh` uses the SQLite backup API
-(`sqlite3 .backup`, or Node's `node:sqlite` when `sqlite3` is missing), checks the snapshot with
-`PRAGMA integrity_check`, writes one self-contained file and rotates old ones:
+the latest pages may still sit in `flaps.db-wal`. `deploy/backup.sh` uses the SQLite backup API,
+checks the snapshot with `PRAGMA integrity_check`, writes one self-contained file and rotates old ones.
+With the container running, the snapshot is taken inside it (`docker compose exec`, as uid 1000 with the
+container's Node 24): nothing is needed on the host, whatever your host uid. With the container stopped
+it uses `sqlite3` (or Node 24+) on the host, which needs read and write access to `data/`:
 
 ```bash
 deploy/backup.sh            # -> backups/flaps-YYYYMMDDTHHMMSSZ.db
@@ -231,10 +247,51 @@ deploy/backup.sh list
 | `BACKUP_DIR` | `./backups` | Where snapshots go |
 | `BACKUP_KEEP` | `14` | Newest snapshots kept |
 
-Relative paths are relative to the clone directory. Daily run from a user crontab (`crontab -e`):
+Relative paths in these variables are relative to the clone directory. `backups/` is created with mode
+`700` and snapshots with `600`.
+
+Daily run, option 1, a user crontab. Create the directory first: cron opens the log redirection before the
+script runs, so a missing `backups/` makes every run fail silently.
+
+```bash
+mkdir -p "$HOME/flaps/backups"
+crontab -e
+```
 
 ```
 17 3 * * * "$HOME/flaps/deploy/backup.sh" >>"$HOME/flaps/backups/backup.log" 2>&1
+```
+
+Option 2, a systemd timer (the app itself stays in Docker; this only schedules the backup). Replace
+`<user>` and the clone path:
+
+```ini
+# /etc/systemd/system/flaps-backup.service
+[Unit]
+Description=Flaps SQLite backup
+
+[Service]
+Type=oneshot
+User=<user>
+ExecStart=/home/<user>/flaps/deploy/backup.sh
+```
+
+```ini
+# /etc/systemd/system/flaps-backup.timer
+[Unit]
+Description=Daily Flaps backup
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now flaps-backup.timer
+systemctl list-timers flaps-backup.timer   # next run; logs: journalctl -u flaps-backup.service
 ```
 
 `deploy/deploy.sh` takes a snapshot by itself before every update. Copy `backups/` off the host
@@ -244,13 +301,17 @@ flights and the passkey; keep them private (the script creates them with mode `6
 ### Restore
 
 ```bash
-deploy/backup.sh restore backups/flaps-20260101T031700Z.db
+sudo deploy/backup.sh restore backups/flaps-20260101T031700Z.db   # no sudo needed if your uid is 1000
 ```
 
-The script refuses a snapshot that fails the integrity check, stops the container if it runs, moves the
-current database to `data/flaps.db.before-restore-<timestamp>` (nothing is deleted), removes stale WAL
-files, copies the snapshot with the owner of the replaced file, and starts the container again. Check
-with `curl -f http://127.0.0.1:8791/healthz`, then log in. On a new server, install and start Flaps
+`data/flaps.db` belongs to uid 1000 (the container user): another host user needs `sudo`. The script
+checks that the restored file really gets the owner of the one it replaces and stops with an error
+otherwise, before touching the current database. The FILE argument is relative to where you run the
+command. It refuses a snapshot that fails the integrity check, stops the container if it is running or
+restarting in a loop, stages the new file, moves the current database to
+`data/flaps.db.before-restore-<timestamp>` (with its `-wal`/`-shm`; nothing is deleted), puts the snapshot
+in place, starts the container and waits for `/healthz`. If anything fails before the swap, the container is
+started again with the database it had. Log in to check. On a new server, install and start Flaps
 (sections 0 to 4), then restore: the passkey comes with the database, no `approve-setup` is needed.
 
 ## 6. Update
@@ -322,7 +383,7 @@ On a host with Node.js 24+ and npm, the built server serves the web app and the 
 process, with the same configuration and data directory as the container. From the clone directory:
 
 ```bash
-cp .env.example .env        # skip if already done
+cp .env.example .env && chmod 600 .env   # skip if already done
 npm ci
 npm run build               # dist/server + dist/web
 npm start                   # node --env-file-if-exists=.env dist/server/main.js
@@ -353,16 +414,23 @@ Procedure, on a new VM or VPS (a throwaway cloud VM or a local Debian/Ubuntu VM 
 3. Stop the clock when `https://<domain>/healthz` answers over HTTPS and the passkey login works:
    `date +%s` minus `T0` is the install time. Record the split between section 0 (packages), the
    build (`time docker compose build`) and the rest.
-4. Make a second commit available (or `git commit --allow-empty` in a fork), run `deploy/deploy.sh`,
+4. Make a second version available (a commit that changes something copied into the image; an empty
+   commit builds the same image and leaves nothing to roll back to), run `deploy/deploy.sh`,
    then `deploy/deploy.sh rollback`. The script prints `rollback OK in <n>s`; for an outside check use
    `time deploy/deploy.sh rollback`, run three times, and keep the worst value.
 
 | Measure | Target | Result |
 |---|---|---|
-| Install from blank server (steps 0 to 4) | ≤ 15 min | not measured yet |
-| Of which `docker compose build` | | not measured yet |
-| `deploy/deploy.sh rollback` | < 2 min | not measured yet |
+| Install from blank server (steps 0 to 4) | ≤ 15 min | not measured, procedure above |
+| Of which `docker compose build` | | not measured, procedure above |
+| `deploy/deploy.sh rollback` on a blank server | < 2 min | not measured, procedure above |
 
-The automated test (`npm test`, `test/deploy.test.ts`) exercises the scripts against a stub Docker, a
-temporary directory and a real SQLite file, so it proves logic and not timing. The table above is
-filled from a real server only.
+Nothing in this table has been measured on a blank server or VPS yet; do not tick the J8 criteria until
+it is filled. Automated checks, which are not a substitute:
+
+- `npm test` (`test/deploy.test.ts`) runs the scripts against a stub Docker, a temporary directory and a
+  real SQLite file: logic only, no timing.
+- The CI `docker` job runs `test/deploy-docker.sh` (`npm run test:deploy:docker` where Docker is available):
+  deploy, second deploy, backup from the running container, restore, rollback, on a real engine with a
+  warm CI runner. It prints `rollback_seconds=<n>` and fails above 120 s. That number is a rollback
+  time on a CI runner, not on your server.
