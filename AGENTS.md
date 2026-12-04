@@ -66,6 +66,11 @@ Inspiré de Flighty, aucun code ni asset copié. Budget d'exploitation : 0 $/moi
 - Jamais de mise en ligne avant : sauvegarde testée + HTTPS valide + feu vert explicite du propriétaire.
 - Mise à jour et retour arrière : `git pull`, `docker compose build`, `up -d`, healthcheck ; script `deploy/deploy.sh` prévu en J8.
 
+## Process de dev (Codync)
+- Le travail se fait par tâches Codync (une tâche = un jalon ou un correctif), avec Kiro CLI et Google Antigravity comme agents de secours. Chaque tâche travaille dans un dossier du dépôt, de préférence un worktree git dédié (`git worktree add ../flaps-<branche> -b <branche>`), jamais directement sur `main`.
+- Déroulé : branche → commits → vérifications (`npm run lint`, `npm run typecheck`, `npm test`, `npm run check:privacy`, `npm run check:licenses`, `npm run build`) → PR GitHub → revue par un relecteur distinct de l'auteur (autre tâche ou agent) → corrections → merge par le propriétaire une fois la CI verte.
+- Un worktree se supprime après merge (`git worktree remove <dossier>`). Aucune tâche ne pousse sur `main` ni ne force-push.
+
 ## Revue et PR
 - Auteur ≠ relecteur : toute PR est relue par un relecteur distinct de l'auteur.
 - Titre : `J<n>: <objet>`. Corps : critères cochés, risques. Une PR ≤ 800 lignes utiles hors tests, lockfile et fixtures (docs comprises).
