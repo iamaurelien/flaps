@@ -208,6 +208,8 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Enregistrer le vol' }).click();
       await page.waitForSelector('.notice-success');
       assert.ok((await page.locator('.notice-success').textContent())?.includes('Vol AF1234 ajouté'));
+      // The banner renders on redirect, before GET /api/flights returns: wait for the list rows.
+      await page.waitForSelector('.flight-list .flight-number');
       assert.deepEqual(await page.locator('.flight-list .flight-number').allTextContents(), ['AF1234']);
 
       await page.reload({ waitUntil: 'networkidle' });
