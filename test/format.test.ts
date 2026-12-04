@@ -7,6 +7,7 @@ import {
   formatDelay,
   formatDistanceKm,
   formatDurationMs,
+  formatIssueDate,
   formatLocalDateHeading,
   formatObservedUtc,
   formatSpeedKt,
@@ -119,5 +120,13 @@ describe('sheet formatters', () => {
         'es',
       ),
     ).toEqual({ label: 'Retraso +25 min', tone: 'delayed' });
+  });
+});
+
+describe('formatIssueDate', () => {
+  it('formate le jour UTC en majuscules, selon la langue', () => {
+    const ms = Date.parse('2026-03-10T23:30:00Z');
+    expect(formatIssueDate(ms, 'fr')).toBe('10 MARS 2026');
+    expect(formatIssueDate(ms, 'es')).toMatch(/^10 MAR\.? 2026$/);
   });
 });
