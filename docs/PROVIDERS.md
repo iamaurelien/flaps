@@ -26,6 +26,16 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   120 s, so two requests for the same flight are never closer than 120 s, but the backoff restarts from zero.
   The last position is kept in SQLite (`flight_live`). Attribution: adsb.lol, ODbL (credit in Settings).
 
+- `aviationweather.gov` — NOAA Aviation Weather Center METARs (US government data, public domain, no key),
+  proxied by the server because the API sends no CORS headers: GET of
+  `https://aviationweather.gov/api/data/metar?ids={icaos}&format=json&hours=3` with up to 4 ICAO codes per
+  request, a 5 s timeout, a response capped at 256 KiB and the same generic `User-Agent`. Called only when a
+  flight sheet asks for the weather of its airports (`GET /api/weather?airports=CDG,JFK`, session required,
+  60 requests per 5 minutes), never when `FLAPS_PROVIDER=fake` (deterministic fake weather instead). Cache in
+  SQLite: 10 min per airport (an airport without report is cached 10 min too, a failure 1 min). Own persistent
+  quota: counter `noaa`, 400 requests per UTC day. When the service is unavailable or the quota is spent the
+  sheet simply shows no weather. Only the METAR is fetched; TAF is not used yet. Credit: NOAA (Settings).
+
 ## Browser allowlist
 
 - `tiles.openfreemap.org` — OpenFreeMap vector tiles (OpenMapTiles schema, ODbL / CC-BY), fetched directly
@@ -37,10 +47,6 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   headers; the Service Worker bypasses cross-origin tile requests and never stores them in Cache Storage.
   Chromium may send NEL (Network Error Logging / `Report-To`) failure reports to the CDN (Cloudflare)
   outside CSP control; Safari does not implement NEL.
-
-## Planned (J4b, not yet allowed)
-
-- aviationweather.gov (NOAA) — METAR via the server proxy
 
 ## Manual data generation (never in CI, never at runtime)
 

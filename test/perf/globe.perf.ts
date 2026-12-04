@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
 import { FakeProvider } from '../../src/mock/FakeProvider.ts';
+import { FakeWeather } from '../../src/mock/FakeWeather.ts';
 import { loadAirports } from '../../src/server/airports.ts';
 import { createApp } from '../../src/server/app.ts';
 import { sessionCookieName } from '../../src/server/auth/routes.ts';
@@ -194,6 +195,7 @@ export async function startPerfServer(flightCount: number) {
     repo,
     airports,
     lookup,
+    weather: new FakeWeather(now),
     serveStatic: true,
     now,
   });
