@@ -1,7 +1,69 @@
 import { describe, expect, it } from 'vitest';
-import { parseIcs, prop, unescapeIcs } from '../../test/ics-parse.ts';
 import type { AirportRef, Flight } from './flights.ts';
 import { buildIcsCalendar, escapeIcsText, foldIcsLine, formatIcsUtc } from './ical.ts';
+
+/* Parseur de test local (le parseur partagé de la route HTTP est dans test/ics-parse.ts). */
+
+interface ParsedProperty {
+  name: string;
+  value: string;
+}
+
+interface ParsedEvent {
+  props: ParsedProperty[];
+}
+
+const encoder = new TextEncoder();
+
+function parseIcs(ics: string): { calendar: ParsedProperty[]; events: ParsedEvent[] } {
+  if (/[^\r]\n/.test(ics)) throw new Error('LF isolé : CRLF uniquement');
+  const physical = ics.split('\r\n');
+  if (physical[physical.length - 1] !== '') throw new Error('CRLF final manquant');
+  physical.pop();
+  for (const line of physical) {
+    if (line && encoder.encode(line).length > 75) throw new Error(`ligne > 75 octets: ${line.slice(0, 40)}`);
+  }
+  const logical: string[] = [];
+  for (const line of physical) {
+    if (line.startsWith(' ') && logical.length > 0) logical[logical.length - 1] += line.slice(1);
+    else logical.push(line);
+  }
+  const calendar: ParsedProperty[] = [];
+  const events: ParsedEvent[] = [];
+  let current: ParsedEvent | null = null;
+  for (const line of logical) {
+    const sep = line.indexOf(':');
+    if (sep < 0) throw new Error(`ligne sans ':' : ${line}`);
+    const propName = line.slice(0, sep);
+    const value = line.slice(sep + 1);
+    if (propName === 'BEGIN' && value === 'VEVENT') {
+      current = { props: [] };
+      continue;
+    }
+    if (propName === 'END' && value === 'VEVENT') {
+      if (!current) throw new Error('END:VEVENT sans BEGIN');
+      events.push(current);
+      current = null;
+      continue;
+    }
+    const p = { name: propName, value };
+    if (current) current.props.push(p);
+    else calendar.push(p);
+  }
+  return { calendar, events };
+}
+
+function unescapeIcs(value: string): string {
+  return value.replace(/\\(.)/g, (_, ch: string) => (ch === 'n' || ch === 'N' ? '\n' : ch));
+}
+
+function prop(ev: ParsedEvent | ParsedProperty[] | undefined, name: string): string {
+  const props = Array.isArray(ev) ? ev : ev?.props;
+  if (!props) throw new Error('événement manquant');
+  const found = props.find((p) => p.name === name);
+  if (!found) throw new Error(`propriété manquante: ${name}`);
+  return found.value;
+}
 
 function ap(iata: string, name: string, city: string, country = 'FR'): AirportRef {
   return { iata, icao: iata, name, city, country, lat: 49.01, lon: 2.55, tz: 'Europe/Paris' };
