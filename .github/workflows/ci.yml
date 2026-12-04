@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - name: Shellcheck deploy scripts
+        run: npm run lint:sh
       - name: Forbid cameraForBounds/maxBounds/fitBounds in src
         run: '! grep -rnE "cameraForBounds|maxBounds|fitBounds" src'
       - run: npm test
