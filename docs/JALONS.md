@@ -64,3 +64,4 @@
 
 Étalement conseillé : un jalon lourd par semaine maximum (ne pas enchaîner J3, J4 et J7).
 - **J10 Passeport document et globe sphérique (2026-12-04) — ✅ fait** : le passeport en document de voyage (PR #18, entrée **J7bis**) et la lecture sphérique du globe avec arcs 3D (PR #19, entrée **Correctif lecture sphérique** sous J3) et le cadrage d'ensemble qui remplit la vue (PR #21, entrée **Cadrage d'ensemble du globe** sous J3) sont en ligne. Détail, preuves et limites : voir ces trois entrées ; rien n'est dupliqué ici.
+- **J10 Passeport compact (2026-12-04, branche `passport-compact`) — ✅ fait, réserve matérielle** : la page intérieure du passeport ouvert tient sur un écran (430×740, 430×932, 390×700, sans défilement ; mesures et critères dans la PR). Preuve : `npm run test:e2e:passport-fit` (échoue sur `main` : `scrollHeight` 1459 > 740). Non prouvé : rendu sur iPhone réel / vraie barre Safari et WebKit (bibliothèques système absentes sur la machine de dev).
