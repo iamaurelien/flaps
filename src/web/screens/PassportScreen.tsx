@@ -67,11 +67,14 @@ export function PassportScreen() {
         a.href = url;
         a.download = file.name;
         a.click();
-        URL.revokeObjectURL(url);
+        // révoqué plus tard : Safari peut annuler le téléchargement si l'URL est révoquée tout de suite
+        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
         setShareNote(fr.passport.shareUnsupported);
       }
-    } catch {
-      setError(fr.passport.errorLoad);
+    } catch (err) {
+      // l'utilisateur a fermé la feuille de partage : pas une erreur
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setError(fr.passport.shareError);
     } finally {
       setSharing(false);
     }
@@ -135,18 +138,22 @@ export function PassportScreen() {
         </section>
       ) : (
         <>
-          <div class="passport-stats">
+          <dl class="passport-stats">
             {statCells.map(([value, label]) => (
               <div class="stat-cell" key={label}>
-                <span class="stat-value mono" translate={false}>
+                <dd class="stat-value mono" translate={false}>
                   {value}
-                </span>
-                <span class="stat-label">{label}</span>
+                </dd>
+                <dt class="stat-label">{label}</dt>
               </div>
             ))}
-          </div>
+          </dl>
 
+          {stats.activeCount > 0 && <p class="body-muted">{fr.passport.activeNote(stats.activeCount)}</p>}
           {stats.cancelledCount > 0 && <p class="body-muted">{fr.passport.cancelledNote(stats.cancelledCount)}</p>}
+          {stats.unlocalizedCount > 0 && (
+            <p class="body-muted">{fr.passport.unlocalizedNote(stats.unlocalizedCount)}</p>
+          )}
 
           <section class="sheet" aria-labelledby="passport-year-heading">
             <div class="year-nav">
@@ -159,7 +166,7 @@ export function PassportScreen() {
               >
                 ←
               </button>
-              <h2 id="passport-year-heading" class="year-nav-year mono" aria-live="polite">
+              <h2 id="passport-year-heading" class="year-nav-year mono">
                 {year}
               </h2>
               <button
@@ -195,7 +202,11 @@ export function PassportScreen() {
                   <g key={airport.iata}>
                     <circle class="passport-map-dot" cx={airport.x} cy={airport.y} r={1.7} />
                     {yearMap.airports.length <= MAX_LABELS && (
-                      <text class="passport-map-label" x={airport.x + 2.6} y={airport.y + 1.2}>
+                      <text
+                        class="passport-map-label"
+                        x={Math.min(airport.x + 2.6, MAP_WIDTH - 11)}
+                        y={airport.y + 1.2}
+                      >
                         {airport.iata}
                       </text>
                     )}

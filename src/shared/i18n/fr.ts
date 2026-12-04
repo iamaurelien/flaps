@@ -251,6 +251,12 @@ export const fr = {
     statCountries: 'Pays',
     statAirlines: 'Compagnies',
     cancelledNote: (n: number) => (n > 1 ? `${n} vols annulés non comptés` : `${n} vol annulé non compté`),
+    activeNote: (n: number) =>
+      n > 1 ? `${n} vols en cours, non comptés dans les totaux` : `${n} vol en cours, non compté dans les totaux`,
+    unlocalizedNote: (n: number) =>
+      n > 1
+        ? `${n} vols non localisés (aéroport inconnu), exclus des totaux`
+        : `${n} vol non localisé (aéroport inconnu), exclu des totaux`,
     yearPrev: 'Année précédente',
     yearNext: 'Année suivante',
     mapLabel: (year: number) => `Carte des vols de ${year}`,
@@ -263,6 +269,7 @@ export const fr = {
     shareMap: 'Partager la carte',
     shareBusy: 'Génération de l’image…',
     shareUnsupported: 'Le partage direct n’est pas disponible ici : l’image est téléchargée.',
+    shareError: 'Impossible de générer l’image de partage. Réessayez.',
     shareTitle: (year: number) => `Mes vols ${year}`,
     shareText: (year: number, km: string) => `Carte de mes vols ${year} — ${km} parcourus`,
     shareFileName: (year: number) => `flaps-carte-${year}.png`,

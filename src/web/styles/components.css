@@ -1511,3 +1511,6 @@
 .chip-airline-code {
   font-weight: 700;
 }
+.passport-stats dd {
+  margin: 0;
+}

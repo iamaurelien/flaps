@@ -1,5 +1,5 @@
 import type { Flight } from './flights.ts';
-import { flightEndPoint } from './passport.ts';
+import { flightArrivalMs, flightDepartureMs, flightEndPoint } from './passport.ts';
 
 /** Export iCalendar (RFC 5545) du carnet de vol : un VEVENT par vol, en UTC, sans donnée perso au-delà du vol (UID stable dérivé de l'id interne du vol). */
 
@@ -19,7 +19,11 @@ export function escapeIcsText(value: string): string {
 const textEncoder = new TextEncoder();
 const octets = (s: string): number => textEncoder.encode(s).length;
 
-/** Plie à 75 octets (UTF-8) : chaque suite commence par une espace (marqueur RFC 5545), aucun caractère multioctet coupé. Parties prêtes à être jointes par CRLF. */
+/**
+ * Plie à 75 octets (UTF-8) : chaque suite commence par une espace (marqueur RFC 5545), aucun
+ * caractère multioctet ni aucune séquence d'échappement (`\` + caractère) n'est coupé.
+ * Parties prêtes à être jointes par CRLF.
+ */
 export function foldIcsLine(line: string): string[] {
   if (octets(line) <= 75) return [line];
   const parts: string[] = [];
@@ -29,10 +33,19 @@ export function foldIcsLine(line: string): string[] {
   for (const ch of line) {
     const bytes = octets(ch);
     if (currentBytes + bytes > budget) {
-      parts.push(current);
-      current = '';
-      currentBytes = 0;
+      // ne jamais couper entre un '\' de début d'échappement et le caractère échappé
+      let cut = current.length;
+      while (cut > 0 && current[cut - 1] === '\\') cut -= 1;
+      if ((current.length - cut) % 2 === 1) {
+        parts.push(current.slice(0, cut));
+        current = `${current.slice(cut)}${ch}`;
+      } else {
+        parts.push(current);
+        current = ch;
+      }
+      currentBytes = octets(current);
       budget = 74; // l'espace de continuation compte dans les 75 octets
+      continue;
     }
     current += ch;
     currentBytes += bytes;
@@ -52,28 +65,35 @@ export function formatIcsUtc(ms: number): string {
   );
 }
 
-/** Calendrier complet, CRLF partout, trié par DTSTART. Horaires réels quand ils existent, prévus sinon. */
+/**
+ * Calendrier complet, CRLF partout, trié par DTSTART. Horaires réels quand ils existent ; sinon
+ * prévus, avec l'arrivée décalée du retard constaté (même règle que `flightArrivalMs`), donc un
+ * vol en cours a un DTEND estimé cohérent avec sa durée. Vol annulé : STATUS:CANCELLED.
+ */
 export function buildIcsCalendar(flights: readonly Flight[], nowMs: number): string {
-  const sorted = [...flights].sort((a, b) => {
-    const da = Date.parse(a.actualDeparture ?? a.scheduledDeparture);
-    const db = Date.parse(b.actualDeparture ?? b.scheduledDeparture);
-    return da - db || a.id.localeCompare(b.id);
-  });
-  const raw: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Flaps//Carnet de vol//FR', 'CALSCALE:GREGORIAN'];
+  const sorted = [...flights].sort((a, b) => flightDepartureMs(a) - flightDepartureMs(b) || a.id.localeCompare(b.id));
+  const raw: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Flaps//Carnet de vol//FR',
+    'CALSCALE:GREGORIAN',
+    'X-WR-CALNAME:Flaps — carnet de vol',
+  ];
   for (const flight of sorted) {
     const end = flightEndPoint(flight);
     const props: Array<[string, string]> = [
       ['UID', `${flight.id}@flaps`],
       ['DTSTAMP', formatIcsUtc(nowMs)],
-      ['DTSTART', formatIcsUtc(Date.parse(flight.actualDeparture ?? flight.scheduledDeparture))],
-      ['DTEND', formatIcsUtc(Date.parse(flight.actualArrival ?? flight.scheduledArrival))],
+      ['DTSTART', formatIcsUtc(flightDepartureMs(flight))],
+      ['DTEND', formatIcsUtc(flightArrivalMs(flight))],
       ['SUMMARY', escapeIcsText(`${flight.flightNumber} ${flight.origin.iata} → ${end.iata}`)],
       ['LOCATION', escapeIcsText(`${flight.origin.name}, ${flight.origin.city}`)],
+      ['TRANSP', 'OPAQUE'],
+      ['SEQUENCE', '0'],
       ...(flight.status === 'cancelled' ? ([['STATUS', 'CANCELLED']] as Array<[string, string]>) : []),
     ];
     raw.push('BEGIN:VEVENT', ...props.map(([n, v]) => `${n}:${v}`), 'END:VEVENT');
   }
   raw.push('END:VCALENDAR');
-  const folded = raw.flatMap((line) => foldIcsLine(line));
-  return folded.join(ICS_CRLF) + ICS_CRLF;
+  return raw.flatMap((line) => foldIcsLine(line)).join(ICS_CRLF) + ICS_CRLF;
 }

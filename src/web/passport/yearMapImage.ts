@@ -1,19 +1,34 @@
 import type { YearMap } from '../../shared/passportMap.ts';
-import { graticuleLines, MAP_HEIGHT, MAP_WIDTH } from '../../shared/passportMap.ts';
+import { graticuleLines, MAP_WIDTH, shareImageLayout } from '../../shared/passportMap.ts';
 
-/** Image de partage de la carte annuelle : Canvas 2D client (zéro dépendance), thème courant lu dans les tokens CSS. Projection faite par `buildYearMap` (testée ≤ 1 s) ; ce rendu est linéaire en le nombre de primitives. */
-
-const SCALE = 3; // 360×180 → 1080×540 + marge de titre
+/** Image de partage de la carte annuelle : Canvas 2D client (zéro dépendance), thème courant lu dans les tokens CSS. Mise en page pure testée dans `shareImageLayout` (aucun point de la carte rogné) ; le rendu est linéaire en le nombre de primitives. */
 
 function token(name: string, fallback: string): string {
   const value = window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return value || fallback;
 }
 
+/** Attend les polices auto-hébergées pour que le titre soit en B612 Mono dès le premier partage. */
+async function ensureFonts(scale: number): Promise<void> {
+  try {
+    await Promise.all([
+      document.fonts.load(`700 ${15 * scale}px "B612 Mono"`),
+      document.fonts.load(`400 ${11 * scale}px "IBM Plex Sans Variable"`),
+      document.fonts.load(`${7}px "B612 Mono"`),
+    ]);
+  } catch {
+    // repli sur les polices système si le chargement échoue
+  }
+}
+
 export async function renderYearMapPng(map: YearMap, text: { title: string; subtitle: string }): Promise<Blob> {
+  const layout = shareImageLayout(3);
+  const { scale } = layout;
+  await ensureFonts(scale);
+
   const canvas = document.createElement('canvas');
-  canvas.width = MAP_WIDTH * SCALE;
-  canvas.height = (MAP_HEIGHT + 56) * SCALE;
+  canvas.width = layout.canvasWidth;
+  canvas.height = layout.canvasHeight;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas 2d indisponible');
 
@@ -27,25 +42,25 @@ export async function renderYearMapPng(map: YearMap, text: { title: string; subt
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = textPrimary;
-  ctx.font = `700 ${15 * SCALE}px "B612 Mono", ui-monospace, monospace`;
+  ctx.font = `700 ${15 * scale}px "B612 Mono", ui-monospace, monospace`;
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text.title, 16 * SCALE, 20 * SCALE);
+  ctx.fillText(text.title, layout.mapLeft, 20 * scale);
   ctx.fillStyle = textSecondary;
-  ctx.font = `400 ${11 * SCALE}px "IBM Plex Sans Variable", system-ui, sans-serif`;
-  ctx.fillText(text.subtitle, 16 * SCALE, 38 * SCALE);
+  ctx.font = `400 ${11 * scale}px "IBM Plex Sans Variable", system-ui, sans-serif`;
+  ctx.fillText(text.subtitle, layout.mapLeft, 38 * scale);
 
-  const mapTop = 52 * SCALE;
+  // fond + clip de la carte : exactement l'espace 360×180 mis à l'échelle, rien n'est rogné
   ctx.fillStyle = surface;
-  ctx.fillRect(8 * SCALE, mapTop, MAP_WIDTH * SCALE - 16 * SCALE, MAP_HEIGHT * SCALE - 16 * SCALE);
+  ctx.fillRect(layout.mapLeft, layout.mapTop, layout.mapWidth, layout.mapHeight);
   ctx.strokeStyle = border;
-  ctx.lineWidth = SCALE;
-  ctx.strokeRect(8 * SCALE, mapTop, MAP_WIDTH * SCALE - 16 * SCALE, MAP_HEIGHT * SCALE - 16 * SCALE);
+  ctx.lineWidth = scale;
+  ctx.strokeRect(layout.mapLeft, layout.mapTop, layout.mapWidth, layout.mapHeight);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(8 * SCALE, mapTop, MAP_WIDTH * SCALE - 16 * SCALE, MAP_HEIGHT * SCALE - 16 * SCALE);
+  ctx.rect(layout.mapLeft, layout.mapTop, layout.mapWidth, layout.mapHeight);
   ctx.clip();
-  ctx.translate(8 * SCALE, mapTop);
-  ctx.scale(SCALE, SCALE);
+  ctx.translate(layout.mapLeft, layout.mapTop);
+  ctx.scale(scale, scale);
 
   ctx.strokeStyle = border;
   ctx.lineWidth = 0.3;
@@ -79,7 +94,8 @@ export async function renderYearMapPng(map: YearMap, text: { title: string; subt
     ctx.stroke();
     if (map.airports.length <= 30) {
       ctx.fillStyle = textSecondary;
-      ctx.fillText(airport.iata, airport.x + 2.6, airport.y + 1.2);
+      // étiquette calée dans le bord droit si l'aéroport est proche de 360°
+      ctx.fillText(airport.iata, Math.min(airport.x + 2.6, MAP_WIDTH - 11), airport.y + 1.2);
     }
   }
   ctx.restore();

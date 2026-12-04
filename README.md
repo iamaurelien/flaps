@@ -11,7 +11,7 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 - Boarding-pass import: paste the barcode text (IATA BCBP), or scan it with the camera when the browser supports `BarcodeDetector`, to pre-fill the add screen. Decoding happens in the browser; the name and booking reference are never sent or stored.
 - 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. With `FLAPS_PROVIDER=adsblol`, a flight in the air shows its real ADS-B position (badge “En direct” and update time, altitude, ground speed, estimated delay) and the sheet shows the latest METAR of both airports. With `FLAPS_PROVIDER=fake` the tracker simulates the position without any network and the sheet says so (“Position simulée”). Without a fresh position (older than 10 minutes), the position is estimated from the schedule.
 - Web Push VAPID notifications triggered by the flight tracker on takeoff and landing transitions (Declarative Web Push `web_push: 8030` with Service Worker fallback, deduplication, and opt-in controls in Settings; optional, requires `FLAPS_VAPID_*`).
-- Flight passport (J7): total distance and flight time, distinct countries and airlines, and a per-year route map (SVG) that can be shared as a PNG image, plus an iCal (`.ics`) export of all flights from the Passport tab.
+- Flight passport (J7): totals over flown flights only (distance, flight time, countries, airlines), a per-year route map (SVG) shareable as a PNG image, and an iCal (`.ics`) export of all flights from the Passport tab.
 
 **License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
 

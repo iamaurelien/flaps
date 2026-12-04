@@ -1,4 +1,4 @@
-import type { AirportRef, Flight } from './flights.ts';
+import type { AirportRef, Flight, FlightStatus } from './flights.ts';
 import { haversineKm } from './geo.ts';
 
 export interface AirlineStat {
@@ -8,9 +8,13 @@ export interface AirlineStat {
 }
 
 export interface PassportStats {
-  /** Vols pris en compte (hors annulés) ; `cancelledCount` à part. */
+  /** Vols réellement effectués (landed/diverted) et localisés, seuls pris en compte dans les totaux. */
   flightCount: number;
+  /** Vol en cours, signalé à part, jamais dans les totaux. */
+  activeCount: number;
   cancelledCount: number;
+  /** Vols effectués mais dont un aéroport est inconnu de l'index (pas de coordonnées/pays) : exclus des totaux. */
+  unlocalizedCount: number;
   /** Somme des distances orthodromiques (km), arrondie au 0,1 km. */
   totalKm: number;
   /** Temps de vol total, départ→arrivée réels quand ils existent, prévus sinon. */
@@ -19,8 +23,18 @@ export interface PassportStats {
   countries: string[];
   /** Compagnies distinctes (code IATA), triées par code. */
   airlines: AirlineStat[];
-  /** Années de départ distinctes (AAAA), triées décroissantes. */
+  /** Années des vols effectués, triées décroissantes. */
   years: number[];
+}
+
+/** Un aéroport est localisable s'il a un pays et des coordonnées (le repli du repo met country:'', lat:0, lon:0). */
+export function isLocatable(ref: AirportRef): boolean {
+  return ref.country !== '' && Number.isFinite(ref.lat) && Number.isFinite(ref.lon) && (ref.lat !== 0 || ref.lon !== 0);
+}
+
+/** Le passeport compte ce qui a été volé : `landed` et `diverted` seulement. */
+export function isFlown(status: FlightStatus): boolean {
+  return status === 'landed' || status === 'diverted';
 }
 
 /** Aéroport d'arrivée du trajet : déroutement si présent. */
@@ -28,12 +42,21 @@ export function flightEndPoint(flight: Flight): AirportRef {
   return flight.divertedTo ?? flight.destination;
 }
 
-/** Durée en ms : départ→arrivée réels si connus, sinon prévus (arrivée prévue + retard, comme `partitionFlights`). */
+/** Départ en ms : réel si connu, sinon prévu. */
+export function flightDepartureMs(flight: Flight): number {
+  return Date.parse(flight.actualDeparture ?? flight.scheduledDeparture);
+}
+
+/** Arrivée en ms : réelle si connue, sinon prévue + retard constaté (comme `partitionFlights`). */
+export function flightArrivalMs(flight: Flight): number {
+  return flight.actualArrival
+    ? Date.parse(flight.actualArrival)
+    : Date.parse(flight.scheduledArrival) + flight.delayMinutes * 60_000;
+}
+
+/** Durée en ms : départ→arrivée réels si connus, sinon prévus (arrivée prévue + retard). */
 export function flightDurationMs(flight: Flight): number {
-  const dep = Date.parse(flight.actualDeparture ?? flight.scheduledDeparture);
-  const arrScheduled = Date.parse(flight.scheduledArrival);
-  const arr = flight.actualArrival ? Date.parse(flight.actualArrival) : arrScheduled + flight.delayMinutes * 60_000;
-  return Math.max(0, arr - dep);
+  return Math.max(0, flightArrivalMs(flight) - flightDepartureMs(flight));
 }
 
 /** Distance orthodromique du trajet (origine → arrivée/déroutement), en km. */
@@ -42,52 +65,65 @@ export function flightRouteKm(flight: Flight): number {
   return haversineKm(flight.origin.lat, flight.origin.lon, end.lat, end.lon);
 }
 
-/** Vols d'une année de départ (AAAA), hors annulés, triés par départ. */
+/** Vols d'une année de départ (AAAA) réellement effectués, triés par départ. */
 export function flightsForYear(flights: readonly Flight[], year: number): Flight[] {
   const prefix = `${year}-`;
   return flights
-    .filter((f) => f.flightDate.startsWith(prefix) && f.status !== 'cancelled')
-    .sort((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture) || a.id.localeCompare(b.id));
+    .filter((f) => isFlown(f.status) && f.flightDate.startsWith(prefix))
+    .sort((a, b) => flightDepartureMs(a) - flightDepartureMs(b) || a.id.localeCompare(b.id));
 }
 
-/** Stats « passeport » : les vols annulés ne comptent ni en km ni en heures (`cancelledCount` à part) ; un déroutement compte vers l'aéroport de déroutement. */
+/**
+ * Stats « passeport » : seuls les vols effectués (`landed`/`diverted`) et localisés entrent dans les
+ * totaux ; un vol en cours est compté à part (`activeCount`), un vol annulé dans `cancelledCount`,
+ * et un vol dont un aéroport est inconnu de l'index dans `unlocalizedCount` (ni km, ni pays, ni arc).
+ */
 export function computePassportStats(flights: readonly Flight[]): PassportStats {
   let totalKm = 0;
   let flightMs = 0;
-  let cancelledCount = 0;
   let flightCount = 0;
+  let activeCount = 0;
+  let cancelledCount = 0;
+  let unlocalizedCount = 0;
   const countries = new Set<string>();
   const airlines = new Map<string, AirlineStat>();
   const years = new Set<number>();
 
   for (const flight of flights) {
-    const year = Number(flight.flightDate.slice(0, 4));
-    if (Number.isInteger(year)) years.add(year);
     if (flight.status === 'cancelled') {
       cancelledCount += 1;
+      continue;
+    }
+    if (flight.status === 'active') {
+      activeCount += 1;
+      continue;
+    }
+    if (!isFlown(flight.status)) continue;
+    const end = flightEndPoint(flight);
+    if (!isLocatable(flight.origin) || !isLocatable(end)) {
+      unlocalizedCount += 1;
       continue;
     }
     flightCount += 1;
     totalKm += flightRouteKm(flight);
     flightMs += flightDurationMs(flight);
     countries.add(flight.origin.country);
-    countries.add(flightEndPoint(flight).country);
+    countries.add(end.country);
+    years.add(Number(flight.flightDate.slice(0, 4)));
     const prev = airlines.get(flight.airline.iata);
     if (prev) {
       prev.flights += 1;
       if (!prev.name && flight.airline.name) prev.name = flight.airline.name;
     } else {
-      airlines.set(flight.airline.iata, {
-        iata: flight.airline.iata,
-        name: flight.airline.name,
-        flights: 1,
-      });
+      airlines.set(flight.airline.iata, { iata: flight.airline.iata, name: flight.airline.name, flights: 1 });
     }
   }
 
   return {
     flightCount,
+    activeCount,
     cancelledCount,
+    unlocalizedCount,
     totalKm: Math.round(totalKm * 10) / 10,
     flightMs,
     countries: [...countries].sort(),
