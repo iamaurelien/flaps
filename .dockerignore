@@ -9,3 +9,4 @@ docs
 *.md
 *.db*
 coverage
+backups

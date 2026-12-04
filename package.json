@@ -29,6 +29,9 @@
     "perf:globe": "node test/perf/globe.perf.ts",
     "airports:build": "node scripts/build-airports.ts",
     "shots": "node scripts/shots.ts",
+    "lint:sh": "shellcheck -x deploy/lib.sh deploy/backup.sh deploy/deploy.sh test/deploy-docker.sh",
+    "test:deploy": "vitest run test/deploy.test.ts",
+    "test:deploy:docker": "test/deploy-docker.sh",
     "check:privacy": "node scripts/check-privacy.ts",
     "check:licenses": "node scripts/check-licenses.ts"
   },

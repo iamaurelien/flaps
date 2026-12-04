@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - name: Shellcheck deploy scripts
+        run: npm run lint:sh
       - name: Forbid cameraForBounds/maxBounds/fitBounds in src
         run: '! grep -rnE "cameraForBounds|maxBounds|fitBounds" src'
       - run: npm test
@@ -81,6 +83,8 @@ jobs:
           curl -fsS http://127.0.0.1:8791/healthz
           CODE=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8791/api/me)
           test "$CODE" = "401"
+      - name: Real-Docker run of deploy.sh, backup.sh and rollback (timed)
+        run: test/deploy-docker.sh
 
   lighthouse:
     runs-on: ubuntu-latest
