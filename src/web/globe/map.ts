@@ -7,6 +7,7 @@ import type { Flight, FlightList } from '../../shared/flights.ts';
 import { getActiveMessages } from '../locale.ts';
 import { createAirportLabels, ensureAirportsLayer, setAirportsData } from './airports.ts';
 import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSelectedArc } from './arcs.ts';
+import { createGlobeAtmosphere } from './atmosphere.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
 import { applyFitPlan, flyToFlightOnGlobe, planFitFlights } from './camera.ts';
 import { createPlaneController } from './plane.ts';
@@ -85,6 +86,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
 
   const labels = createAirportLabels(map);
   const planes = createPlaneController(map, (id) => selectFlight(id));
+  const atmosphere = createGlobeAtmosphere(map, container);
 
   const selectFlight = (nextId: string | null): void => {
     if (destroyed) return;
@@ -260,6 +262,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
       clearTimer();
       labels.clear();
       planes.destroy();
+      atmosphere.destroy();
       themeObserver.disconnect();
       mq.removeEventListener('change', syncPalette);
       window.removeEventListener('offline', onOffline);
