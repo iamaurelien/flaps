@@ -2,7 +2,7 @@
 
 Flaps is a self-hosted, mobile-first progressive web app to track your flights: upcoming and past flights, a 3D globe of your routes, a flight passport (distance, hours, countries, airlines), airport weather, simple push alerts (takeoff, landing) and iCal export. Split-flap look, passkey login, one Docker container, SQLite, no paid API.
 
-**Status:** milestones J0 to J4 are merged on `main` (foundation, PWA shell, flights list and add screens, 3D globe with routes and a flight sheet, flight provider with tracking and weather); J6 (boarding pass) is in review. Next: J5 (push alerts). Not built yet: push alerts, passport, iCal export. Private deployment (JD) waits for the owner's explicit go-ahead. Details in [docs/JALONS.md](docs/JALONS.md).
+**Status:** milestones J0 to J5 are done (foundation, PWA shell, flights list and add screens, 3D globe, adsb.lol live tracker, NOAA airport weather, Web Push VAPID notifications). J6 (boarding-pass import) is in review. Not built yet: passport, iCal export. Real iPhone push delivery remains to be verified by the owner once deployed over HTTPS. Private deployment (JD) waits for the owner's explicit go-ahead. Details in [docs/JALONS.md](docs/JALONS.md).
 
 **What works today:**
 
@@ -10,6 +10,7 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 - Flights list (upcoming and past) and flight add screen, with a route suggestion from adsbdb when the provider is not `fake`.
 - Boarding-pass import: paste the barcode text (IATA BCBP), or scan it with the camera when the browser supports `BarcodeDetector`, to pre-fill the add screen. Decoding happens in the browser; the name and booking reference are never sent or stored.
 - 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. With `FLAPS_PROVIDER=adsblol`, a flight in the air shows its real ADS-B position (badge “En direct” and update time, altitude, ground speed, estimated delay) and the sheet shows the latest METAR of both airports. With `FLAPS_PROVIDER=fake` the tracker simulates the position without any network and the sheet says so (“Position simulée”). Without a fresh position (older than 10 minutes), the position is estimated from the schedule.
+- Web Push VAPID notifications triggered by the flight tracker on takeoff and landing transitions (Declarative Web Push `web_push: 8030` with Service Worker fallback, deduplication, and opt-in controls in Settings; optional, requires `FLAPS_VAPID_*`).
 
 **License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
 
@@ -21,6 +22,7 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 - **adsbdb (`api.adsbdb.com`, from the server, optional):** route suggestion on flight add and callsign of the flight, when `FLAPS_PROVIDER` is not `fake`, cached in SQLite and quota-capped at 400 requests/day.
 - **adsb.lol (`api.adsb.lol`, from the server, `FLAPS_PROVIDER=adsblol` only):** the ICAO callsign of a tracked flight, only between 1 h before departure and 2 h after arrival, at most every 4 minutes per flight, 400 requests/day. adsb.lol sees the server IP address.
 - **NOAA (`aviationweather.gov`, from the server, `FLAPS_PROVIDER=adsblol` only):** the airport codes of a flight whose sheet you open, to read the METAR; cached 10 minutes, 400 requests/day.
+- **Browser Web Push services (`web.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, from the server, opt-in):** encrypted (`aes128gcm`) takeoff/landing notifications when VAPID keys are configured and the user enables notifications in Settings. Payloads contain only flight number, airports, status and delay — never PNR or personal data.
 
 ## Local development
 
@@ -46,6 +48,7 @@ Useful commands:
 - `npm run check:privacy` — fails on personal data in tracked files (public IPs, private hosts, e-mails, paths, keys)
 - `npm run check:licenses` — verifies the full dependency tree against allowed licenses
 - `npm run build` — builds server (`dist/server`) and web app (`dist/web`)
+- `npm run generate-vapid` — generates a VAPID keypair (`FLAPS_VAPID_PUBLIC_KEY` / `FLAPS_VAPID_PRIVATE_KEY`) for Web Push notifications
 - `npm run airports:build` — regenerates `src/server/data/airports.json` from OurAirports and GeoNames (manual, see [docs/PROVIDERS.md](docs/PROVIDERS.md))
 
 ## Self-hosting

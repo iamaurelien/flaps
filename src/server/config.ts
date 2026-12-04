@@ -1,6 +1,7 @@
 import { BlockList, isIP } from 'node:net';
 import type { ProviderName } from '../shared/types.ts';
 import type { LogLevel } from './logger.ts';
+import { type VapidConfig, validateVapidConfig } from './push/vapid.ts';
 
 export interface Config {
   host: string;
@@ -18,6 +19,7 @@ export interface Config {
   provider: ProviderName;
   seedFake: boolean;
   logLevel: LogLevel;
+  vapid: VapidConfig | null;
 }
 
 export class ConfigError extends Error {
@@ -134,6 +136,24 @@ export function loadConfig(env: Env = process.env): Config {
     throw new ConfigError('LOG_LEVEL must be debug|info|warn|error');
   }
 
+  const [vapidPub, vapidPriv, vapidSub] = [
+    str(env, 'FLAPS_VAPID_PUBLIC_KEY', ''),
+    str(env, 'FLAPS_VAPID_PRIVATE_KEY', ''),
+    str(env, 'FLAPS_VAPID_SUBJECT', ''),
+  ];
+  let vapid: VapidConfig | null = null;
+  if (vapidPub || vapidPriv || vapidSub) {
+    if (!vapidPub || !vapidPriv || !vapidSub) {
+      throw new ConfigError('FLAPS_VAPID_PUBLIC_KEY, FLAPS_VAPID_PRIVATE_KEY and FLAPS_VAPID_SUBJECT must all be set');
+    }
+    vapid = { publicKey: vapidPub, privateKey: vapidPriv, subject: vapidSub };
+    try {
+      validateVapidConfig(vapid);
+    } catch (err) {
+      throw new ConfigError(err instanceof Error ? err.message : 'Invalid VAPID configuration');
+    }
+  }
+
   return {
     host,
     allowPublicBind,
@@ -153,5 +173,6 @@ export function loadConfig(env: Env = process.env): Config {
     provider,
     seedFake: bool(env, 'FLAPS_SEED_FAKE', false),
     logLevel,
+    vapid,
   };
 }

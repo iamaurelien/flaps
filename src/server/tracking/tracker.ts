@@ -11,6 +11,7 @@ import {
 import type { FlightRepo } from '../flights/repo.ts';
 import type { Logger } from '../logger.ts';
 import { type FlightProvider, type Observation, ProviderQuotaError } from '../providers/types.ts';
+import type { FlightTransitionNotifier } from '../push/service.ts';
 
 const TICK_MS = 30_000;
 const MINUTE_MS = 60_000;
@@ -28,6 +29,7 @@ export interface TrackerDeps {
   callsignFor: (flightNumber: string) => Promise<string | null>;
   logger: Logger;
   now: () => number;
+  notifier?: FlightTransitionNotifier;
 }
 
 interface FlightState {
@@ -53,12 +55,22 @@ export class Tracker {
    * counters do restart from zero.
    */
   readonly #notBefore: number;
+  readonly #pending = new Set<Promise<void>>();
+  #notifyErrors = 0;
   #busy = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: TrackerDeps) {
     this.#deps = deps;
     this.#notBefore = deps.now() + MIN_AIRBORNE_INTERVAL_MS;
+  }
+
+  get notificationErrors(): number {
+    return this.#notifyErrors;
+  }
+
+  async flushNotifications(): Promise<void> {
+    await Promise.all([...this.#pending]);
   }
 
   /** One scheduling pass. Returns the number of provider requests attempted. */
@@ -194,6 +206,7 @@ export class Tracker {
     });
     repo.saveLive(flight.id, { ...position, source: this.#deps.provider.name }, obs.observedAt);
     repo.applyTracking(flight.id, { status: 'active', actualDep, delayMin });
+    if (flight.status !== 'active') this.#notify(flight, 'active', delayMin);
   }
 
   /** Marks the flight landed at `atMs`; the delay becomes the arrival delay unless `keepDelay`. */
@@ -203,6 +216,35 @@ export class Tracker {
     repo.applyTracking(flight.id, { status: 'landed', actualArr: atMs, delayMin });
     repo.clearLive(flight.id);
     this.#state.delete(flight.id);
+    this.#notify(flight, 'landed', delayMin);
+  }
+
+  /** Fires push notification asynchronously so delivery failures or latency never block or fail a poll tick. */
+  #notify(flight: Flight, status: 'active' | 'landed', delayMinutes: number): void {
+    const { notifier, logger } = this.#deps;
+    if (!notifier) return;
+    const task = notifier
+      .notifyStatusChange(flight.status, {
+        id: flight.id,
+        flightNumber: flight.flightNumber,
+        flightDate: flight.flightDate,
+        originIata: flight.origin.iata,
+        destinationIata: flight.destination.iata,
+        divertedToIata: flight.divertedTo?.iata ?? null,
+        status,
+        delayMinutes,
+      })
+      .then((res) => {
+        if (res?.status === 'failed') this.#notifyErrors += 1;
+      })
+      .catch(() => {
+        this.#notifyErrors += 1;
+        logger.warn('tracking_notify_failed', { errors: this.#notifyErrors });
+      })
+      .finally(() => {
+        this.#pending.delete(task);
+      });
+    this.#pending.add(task);
   }
 }
 

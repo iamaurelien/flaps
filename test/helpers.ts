@@ -18,6 +18,8 @@ import { FlightRepo } from '../src/server/flights/repo.ts';
 import type { Logger } from '../src/server/logger.ts';
 import { FakeLookup } from '../src/server/lookup/fake.ts';
 import type { FlightLookup } from '../src/server/lookup/types.ts';
+import { PushService, PushStore, type PushTransport } from '../src/server/push/service.ts';
+import type { VapidConfig } from '../src/server/push/vapid.ts';
 import type { WeatherService } from '../src/server/weather/types.ts';
 
 export const ORIGIN = 'http://localhost:5173';
@@ -69,6 +71,8 @@ export interface TestEnvOverrides {
   lookup?: FlightLookup;
   /** Replaces the default FakeWeather. */
   weather?: WeatherService;
+  vapid?: VapidConfig | null;
+  pushTransport?: PushTransport;
 }
 
 export function buildTestEnv(overrides: TestEnvOverrides = {}) {
@@ -84,11 +88,27 @@ export function buildTestEnv(overrides: TestEnvOverrides = {}) {
     RP_ID: overrides.cookieSecure ? 'flaps.example' : 'localhost',
     COOKIE_SECURE: overrides.cookieSecure ? 'true' : 'false',
     DATA_DIR: ':memory:',
+    ...(overrides.vapid
+      ? {
+          FLAPS_VAPID_PUBLIC_KEY: overrides.vapid.publicKey,
+          FLAPS_VAPID_PRIVATE_KEY: overrides.vapid.privateKey,
+          FLAPS_VAPID_SUBJECT: overrides.vapid.subject,
+        }
+      : {}),
   });
   const airports = loadAirports();
   const repo = new FlightRepo(db, airports, now);
   const lookup = overrides.lookup ?? new FakeLookup(new FakeProvider({ now: () => new Date(nowMs) }), airports, now);
   const logger = overrides.logger ?? silentLogger;
+  const pushStore = new PushStore(db, now);
+  const push = new PushService({
+    store: pushStore,
+    vapid: config.vapid,
+    origin: config.origin,
+    now,
+    logger,
+    ...(overrides.pushTransport ? { transport: overrides.pushTransport } : {}),
+  });
   const app = createApp({
     config,
     logger,
@@ -98,12 +118,13 @@ export function buildTestEnv(overrides: TestEnvOverrides = {}) {
     airports,
     lookup,
     weather: overrides.weather ?? new FakeWeather(now),
+    push,
     serveStatic: false,
     now,
     ...(overrides.authRateLimitMax !== undefined ? { authRateLimitMax: overrides.authRateLimitMax } : {}),
     ...(overrides.lookupRateLimitMax !== undefined ? { lookupRateLimitMax: overrides.lookupRateLimitMax } : {}),
   });
-  return { app, db, store, config, repo, airports, advance, now };
+  return { app, db, store, config, repo, airports, push, pushStore, advance, now };
 }
 
 /** Inserts a user + passkey directly and returns a valid `name=value` cookie header value. */

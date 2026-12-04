@@ -1402,3 +1402,12 @@
 .globe-stage:focus {
   outline: none;
 }
+
+/* Push notifications section in Settings */
+.settings-push-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--border);
+}
