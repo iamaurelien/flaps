@@ -194,6 +194,8 @@ export async function startPerfServer(flightCount: number) {
     repo,
     airports,
     lookup,
+    // Inline stub: this harness also runs against the base checkout, which has no FakeWeather.
+    weather: { get: async () => ({}) },
     serveStatic: true,
     now,
   });

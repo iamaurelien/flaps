@@ -278,7 +278,7 @@ describe('scheduler behaviour', () => {
     const { env, af, state, rt } = vanishing();
     await run(env, rt.tracker, 3 * HOUR);
     expect(env.repo.get(af.id)).toMatchObject({ status: 'active', delayMinutes: 25 });
-    expect(env.repo.get(af.id)?.live).not.toBeNull();
+    expect(env.repo.get(af.id)?.live?.source).toBe('adsblol');
     state.vanished = true;
     // Mid-flight absence (coverage gap): still active, live kept for the estimate to take over.
     await run(env, rt.tracker, 2 * HOUR);
@@ -442,6 +442,7 @@ describe('fake scenario: scheduled → departed → landed with +25 min', () => 
     const flying = await shown();
     expect(flying).toMatchObject({ status: 'active', delayMinutes: 25 });
     expect(flying.live?.altitudeFt).toBe(36_000);
+    expect(flying.live?.source).toBe('fake');
     expect(isLiveFresh(Date.parse(flying.live?.observedAt ?? ''), env.now())).toBe(true);
     expect(flightStatusDisplay(flying)).toEqual({ label: 'Retard +25 min', tone: 'delayed' });
 

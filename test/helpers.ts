@@ -6,6 +6,7 @@ import type {
 } from '@simplewebauthn/server';
 import { vi } from 'vitest';
 import { FakeProvider } from '../src/mock/FakeProvider.ts';
+import { FakeWeather } from '../src/mock/FakeWeather.ts';
 import { loadAirports } from '../src/server/airports.ts';
 import { createApp } from '../src/server/app.ts';
 import { sessionCookieName } from '../src/server/auth/routes.ts';
@@ -17,6 +18,7 @@ import { FlightRepo } from '../src/server/flights/repo.ts';
 import type { Logger } from '../src/server/logger.ts';
 import { FakeLookup } from '../src/server/lookup/fake.ts';
 import type { FlightLookup } from '../src/server/lookup/types.ts';
+import type { WeatherService } from '../src/server/weather/types.ts';
 
 export const ORIGIN = 'http://localhost:5173';
 export const NOW_MS = Date.UTC(2026, 5, 15, 12, 0, 0);
@@ -65,6 +67,8 @@ export interface TestEnvOverrides {
   dataDir?: string;
   /** Replaces the default FakeLookup (e.g. with `unavailableLookup`). */
   lookup?: FlightLookup;
+  /** Replaces the default FakeWeather. */
+  weather?: WeatherService;
 }
 
 export function buildTestEnv(overrides: TestEnvOverrides = {}) {
@@ -93,6 +97,7 @@ export function buildTestEnv(overrides: TestEnvOverrides = {}) {
     repo,
     airports,
     lookup,
+    weather: overrides.weather ?? new FakeWeather(now),
     serveStatic: false,
     now,
     ...(overrides.authRateLimitMax !== undefined ? { authRateLimitMax: overrides.authRateLimitMax } : {}),

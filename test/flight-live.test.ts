@@ -42,7 +42,14 @@ describe('FlightRepo live position and tracking', () => {
     if (!f) throw new Error('insert');
     expect(f.live).toBeNull();
 
-    const pos = { lat: 49.5, lon: -20.25, altitudeFt: 36_000, groundSpeedKt: 480, headingDeg: 281.5 };
+    const pos = {
+      lat: 49.5,
+      lon: -20.25,
+      altitudeFt: 36_000,
+      groundSpeedKt: 480,
+      headingDeg: 281.5,
+      source: 'adsblol' as const,
+    };
     env.repo.saveLive(f.id, pos, NOW_MS);
     expect(env.repo.get(f.id)?.live).toEqual({ ...pos, observedAt: new Date(NOW_MS).toISOString() });
     env.repo.saveLive(f.id, { ...pos, lat: 50 }, NOW_MS + MIN);

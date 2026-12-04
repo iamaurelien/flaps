@@ -142,7 +142,7 @@ export const fr = {
     tripsEmpty: 'Aucun vol enregistré.',
     tripsUpcoming: 'À venir',
     tripsPast: 'Passés',
-    planeLabel: (flightNumber: string) => `${flightNumber}, position estimée`,
+    planeLabel: (flightNumber: string, live = false) => `${flightNumber}, position ${live ? 'en direct' : 'estimée'}`,
     sheet: {
       expand: 'Déployer la feuille',
       collapse: 'Réduire la feuille',
@@ -160,6 +160,42 @@ export const fr = {
       notStarted: 'Pas encore parti',
       landed: 'Arrivé',
       estimateNote: 'Position estimée sur la route directe, d’après les horaires. Pas de suivi en direct.',
+      live: 'En direct',
+      liveUpdated: (time: string) => `mis à jour à ${time}`,
+      liveNote: 'Position ADS-B reçue d’adsb.lol, actualisée toutes les quatre minutes environ.',
+      liveNoteFake: 'Position simulée par le fournisseur de démonstration. Aucune donnée ADS-B réelle.',
+      altitude: 'Altitude',
+      groundSpeed: 'Vitesse sol',
+      delayEstimated: 'Retard estimé',
+      delayFinal: 'Retard',
+      onTime: 'À l’heure',
+      delayValue: (min: number) => `${min > 0 ? '+' : '−'}${Math.abs(min)} min`,
+    },
+    weather: {
+      title: 'Météo aux aéroports',
+      observed: (utc: string) => `METAR ${utc} UTC`,
+      sky: {
+        clear: 'Ciel dégagé',
+        few: 'Peu nuageux',
+        scattered: 'Nuageux',
+        broken: 'Très nuageux',
+        overcast: 'Couvert',
+      },
+      phenomenon: {
+        thunderstorm: 'Orage',
+        snow: 'Neige',
+        rain: 'Pluie',
+        drizzle: 'Bruine',
+        fog: 'Brouillard',
+        mist: 'Brume',
+      },
+      calm: 'vent calme',
+      wind: (dir: number | null, kt: number, gust: number | null) =>
+        `vent ${dir === null ? 'variable' : `${String(Math.round(dir)).padStart(3, '0')}°`} ${Math.round(kt)} kt${gust === null ? '' : `, raf. ${Math.round(gust)}`}`,
+      temperature: (c: number) => {
+        const t = Math.round(c);
+        return `${t < 0 ? '−' : ''}${Math.abs(t)} °C`;
+      },
     },
     locale: {
       'Map.Title': 'Globe interactif des vols',

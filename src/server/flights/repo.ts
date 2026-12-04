@@ -5,6 +5,7 @@ import { haversineKm } from '../../shared/geo.ts';
 import type { DayOffset } from '../../shared/time.ts';
 import { calendarDayOffset, localDate } from '../../shared/time.ts';
 import { WINDOW_AFTER_MS, WINDOW_BEFORE_MS } from '../../shared/tracking.ts';
+import type { ProviderName } from '../../shared/types.ts';
 import type { AirportIndex } from '../airports.ts';
 
 export interface NewFlight {
@@ -56,6 +57,7 @@ type LiveRow = {
   altitude_ft: number;
   ground_speed_kt: number;
   heading_deg: number;
+  source: ProviderName;
 };
 
 export interface TrackingPatch {
@@ -72,6 +74,7 @@ const toLive = (r: LiveRow): LivePosition => ({
   groundSpeedKt: r.ground_speed_kt,
   headingDeg: r.heading_deg,
   observedAt: new Date(r.observed_at).toISOString(),
+  source: r.source,
 });
 
 export class DuplicateFlightError extends Error {
@@ -160,13 +163,13 @@ export class FlightRepo {
   saveLive(id: string, p: Omit<LivePosition, 'observedAt'>, observedAt: number): void {
     this.#db
       .prepare(
-        `INSERT INTO flight_live (flight_id, observed_at, lat, lon, altitude_ft, ground_speed_kt, heading_deg)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO flight_live (flight_id, observed_at, lat, lon, altitude_ft, ground_speed_kt, heading_deg, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(flight_id) DO UPDATE SET observed_at = excluded.observed_at, lat = excluded.lat,
            lon = excluded.lon, altitude_ft = excluded.altitude_ft, ground_speed_kt = excluded.ground_speed_kt,
-           heading_deg = excluded.heading_deg`,
+           heading_deg = excluded.heading_deg, source = excluded.source`,
       )
-      .run(id, observedAt, p.lat, p.lon, Math.round(p.altitudeFt), Math.round(p.groundSpeedKt), p.headingDeg);
+      .run(id, observedAt, p.lat, p.lon, Math.round(p.altitudeFt), Math.round(p.groundSpeedKt), p.headingDeg, p.source);
   }
 
   clearLive(id: string): void {

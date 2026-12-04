@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALLOWED_HOSTS } from '../src/server/net/allowlist.ts';
 import { AdsbLolProvider } from '../src/server/providers/adsblol.ts';
+import { NoaaWeather } from '../src/server/weather/noaa.ts';
 import { buildTestEnv, documentedUrlPatterns, documentedUrlTemplates, trapFetch } from './helpers.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -38,7 +39,7 @@ describe('outbound requests are limited to docs/PROVIDERS.md', () => {
     const trap = trapFetch(() => json({}));
     for (const url of [
       'https://api.adsb.lol/v2/hex/abc123',
-      'https://aviationweather.gov/api/data/metar?ids=KJFK',
+      'https://aviationweather.gov/api/data/taf?ids=KJFK',
       'https://api.adsbdb.com/v0/aircraft/abc',
       'https://example.com/',
     ]) {
@@ -51,7 +52,7 @@ describe('outbound requests are limited to docs/PROVIDERS.md', () => {
 
   it('the documented templates accept the real adapters requests', async () => {
     const env = buildTestEnv();
-    const trap = trapFetch(() => json({ ac: [] }));
+    const trap = trapFetch((url) => json(url.hostname === 'api.adsb.lol' ? { ac: [] } : []));
     await new AdsbLolProvider(env.db).observe(
       {
         flightNumber: 'AF1234',
@@ -63,8 +64,9 @@ describe('outbound requests are limited to docs/PROVIDERS.md', () => {
       },
       new Date(),
     );
-    expect(trap.calls).toHaveLength(1);
+    await new NoaaWeather(env.db).get(['LFPG', 'KJFK']);
+    expect(trap.calls).toHaveLength(2);
     expect(trap.violations).toEqual([]);
-    expect(documentedUrlPatterns().length).toBe(2);
+    expect(documentedUrlPatterns().length).toBe(3);
   });
 });

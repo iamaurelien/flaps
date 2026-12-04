@@ -9,6 +9,7 @@ import {
   isPlausiblePosition,
   LIVE_FRESH_MS,
   MIN_AIRBORNE_INTERVAL_MS,
+  needsLiveRefresh,
   nextPollDelayMs,
   nextUtcMidnight,
   trackingWindow,
@@ -105,5 +106,26 @@ describe('estimateDelayMinutes', () => {
         destination: JFK,
       }),
     ).toBe(12);
+  });
+});
+
+describe('needsLiveRefresh', () => {
+  const now = Date.UTC(2026, 5, 15, 12);
+  const at = (min: number) => new Date(now + min * 60_000).toISOString();
+  it('is true for a flight in the air or leaving within the hour, false otherwise', () => {
+    expect(needsLiveRefresh([{ status: 'active', scheduledDeparture: at(-600) }], now)).toBe(true);
+    expect(needsLiveRefresh([{ status: 'scheduled', scheduledDeparture: at(59) }], now)).toBe(true);
+    expect(needsLiveRefresh([{ status: 'scheduled', scheduledDeparture: at(-30) }], now)).toBe(true);
+    expect(needsLiveRefresh([{ status: 'scheduled', scheduledDeparture: at(61) }], now)).toBe(false);
+    expect(
+      needsLiveRefresh(
+        [
+          { status: 'landed', scheduledDeparture: at(-30) },
+          { status: 'cancelled', scheduledDeparture: at(10) },
+        ],
+        now,
+      ),
+    ).toBe(false);
+    expect(needsLiveRefresh([], now)).toBe(false);
   });
 });

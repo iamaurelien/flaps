@@ -192,7 +192,7 @@ export class Tracker {
       position,
       destination: dest,
     });
-    repo.saveLive(flight.id, position, obs.observedAt);
+    repo.saveLive(flight.id, { ...position, source: this.#deps.provider.name }, obs.observedAt);
     repo.applyTracking(flight.id, { status: 'active', actualDep, delayMin });
   }
 

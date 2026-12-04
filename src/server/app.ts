@@ -21,6 +21,8 @@ import {
 import type { Logger } from './logger.ts';
 import type { FlightLookup } from './lookup/types.ts';
 import { APP_VERSION } from './version.ts';
+import { weatherRoutes } from './weather/routes.ts';
+import type { WeatherService } from './weather/types.ts';
 
 export interface AppDeps {
   config: Config;
@@ -30,6 +32,7 @@ export interface AppDeps {
   repo: FlightRepo;
   airports: AirportIndex;
   lookup: FlightLookup;
+  weather: WeatherService;
   serveStatic: boolean;
   now?: () => number;
   authRateLimitMax?: number;
@@ -76,6 +79,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       ...(deps.lookupRateLimitMax !== undefined ? { lookupRateLimitMax: deps.lookupRateLimitMax } : {}),
     }),
   );
+  protectedApi.route('/', weatherRoutes({ airports, weather: deps.weather, now }));
   protectedApi.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', protectedApi);
 

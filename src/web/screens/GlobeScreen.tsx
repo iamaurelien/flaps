@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Flight, FlightList } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
 import type { SheetSnap } from '../../shared/sheetSnap.ts';
+import { needsLiveRefresh } from '../../shared/tracking.ts';
 import { getJson } from '../api.ts';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import { FlightSheet } from '../globe/FlightSheet.tsx';
 import type { GlobeController } from '../globe/map.ts';
 import { hasWebGLSupport } from '../globe/support.ts';
 import { TripsSheet } from '../globe/TripsSheet.tsx';
+
+/** Live positions change every few minutes server-side: a minute is plenty for the globe. */
+const REFRESH_MS = 60_000;
 
 type GlobeStatus = 'loading' | 'ready' | 'no-webgl' | 'error';
 type SheetView = { kind: 'flight'; id: string } | { kind: 'trips' } | null;
@@ -29,17 +33,34 @@ export function GlobeScreen() {
   const [sheet, setSheet] = useState<SheetView>(null);
   const [snap, setSnap] = useState<SheetSnap>('peek');
 
-  useEffect(() => {
-    const ac = new AbortController();
-    void getJson<FlightList>('/api/flights', ac.signal)
+  const loadFlights = (signal: AbortSignal, refit: boolean) =>
+    getJson<FlightList>('/api/flights', signal)
       .then((data) => {
-        if (ac.signal.aborted) return;
+        if (signal.aborted) return;
         flightsRef.current = data;
         setFlights(data);
+        controllerRef.current?.setFlights(data, { refit });
       })
       .catch(() => {});
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadFlights only touches refs and state setters
+  useEffect(() => {
+    const ac = new AbortController();
+    void loadFlights(ac.signal, true);
     return () => ac.abort();
   }, [attempt]);
+
+  // Background refresh while a flight is in the air or about to leave; the camera is left alone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadFlights only touches refs and state setters
+  useEffect(() => {
+    if (!flights || !needsLiveRefresh(flights.upcoming, Date.now())) return;
+    const ac = new AbortController();
+    const id = window.setInterval(() => !document.hidden && void loadFlights(ac.signal, false), REFRESH_MS);
+    return () => {
+      window.clearInterval(id);
+      ac.abort();
+    };
+  }, [flights]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -77,10 +98,6 @@ export function GlobeScreen() {
       controllerRef.current = null;
     };
   }, [webgl, attempt]);
-
-  useEffect(() => {
-    if (flights && controllerRef.current) controllerRef.current.setFlights(flights);
-  }, [flights]);
 
   const allFlights: Flight[] = flights ? [...flights.upcoming, ...flights.past] : [];
   const sheetFlight = sheet?.kind === 'flight' ? (allFlights.find((f) => f.id === sheet.id) ?? null) : null;
