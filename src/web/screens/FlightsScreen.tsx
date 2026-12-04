@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import type { Flight, FlightList } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
 import { deleteRequest, getJson } from '../api.ts';
 import { FlightRow } from '../components/FlightRow.tsx';
 import { PlusIcon } from '../components/Icons.tsx';
@@ -13,6 +12,7 @@ import {
   formatFlightTime,
   formatLocalDateHeading,
 } from '../format.ts';
+import { getActiveMessages, useLocale } from '../locale.ts';
 import { routeHref } from '../router.ts';
 
 export interface AddedFlightNotice {
@@ -40,11 +40,12 @@ function groupByDate(flights: readonly Flight[]): Array<{ date: string; items: F
 }
 
 function NextFlightHero({ flight }: { flight: Flight }) {
-  const status = flightStatusDisplay(flight);
+  const { locale, m } = useLocale();
+  const status = flightStatusDisplay(flight, locale);
   const depTime = formatFlightTime(flight.scheduledDeparture, flight.origin.tz);
   const arrTime = formatFlightTime(flight.scheduledArrival, flight.destination.tz);
   const offsetText = formatDayOffsetBadge(flight.arrivalDayOffset);
-  const offsetLabel = fr.flights.dayOffsetLabel(flight.arrivalDayOffset);
+  const offsetLabel = m.flights.dayOffsetLabel(flight.arrivalDayOffset);
   const isCancelled = flight.status === 'cancelled';
   const durationMs = Date.parse(flight.scheduledArrival) - Date.parse(flight.scheduledDeparture);
 
@@ -53,7 +54,7 @@ function NextFlightHero({ flight }: { flight: Flight }) {
       <div class="flight-hero-head">
         <div>
           <h2 id="next-flight-heading" class="section-heading section-heading--flush">
-            {fr.flights.nextFlightHeading}
+            {m.flights.nextFlightHeading}
           </h2>
           <p class="flight-hero-sub">
             <span class="mono" translate={false}>
@@ -79,7 +80,7 @@ function NextFlightHero({ flight }: { flight: Flight }) {
 
         <div class="flight-hero-mid mono" aria-hidden="true" translate={false}>
           <span class="flight-hero-arrow">→</span>
-          <span class="flight-hero-dur">{formatDurationMs(durationMs)}</span>
+          <span class="flight-hero-dur">{formatDurationMs(durationMs, locale)}</span>
         </div>
 
         <div class="flight-hero-leg flight-hero-leg--end">
@@ -98,9 +99,9 @@ function NextFlightHero({ flight }: { flight: Flight }) {
       </div>
 
       <p class="flight-hero-foot body-muted">
-        <span>{formatLocalDateHeading(flight.flightDate)}</span>
+        <span>{formatLocalDateHeading(flight.flightDate, locale)}</span>
         <span class="mono" translate={false}>
-          {formatDistanceKm(flight.distanceKm)}
+          {formatDistanceKm(flight.distanceKm, locale)}
         </span>
       </p>
     </section>
@@ -108,6 +109,7 @@ function NextFlightHero({ flight }: { flight: Flight }) {
 }
 
 export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNotice }: FlightsScreenProps) {
+  const { locale, m } = useLocale();
   const [data, setData] = useState<FlightList | null>(null);
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [loading, setLoading] = useState(true);
@@ -121,7 +123,7 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
       const list = await getJson<FlightList>('/api/flights');
       setData(list);
     } catch {
-      setError(fr.flights.errorLoad);
+      setError(getActiveMessages().flights.errorLoad);
     } finally {
       setLoading(false);
     }
@@ -154,7 +156,7 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
       await deleteRequest(`/api/flights/${id}`);
       await load();
     } catch {
-      setError(fr.flights.errorDelete);
+      setError(m.flights.errorDelete);
     } finally {
       setDeletingId(null);
     }
@@ -169,27 +171,27 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
   return (
     <div class="stack">
       <header class="screen-header">
-        <h1 class="screen-title">{fr.flights.title}</h1>
+        <h1 class="screen-title">{m.flights.title}</h1>
         <a href={routeHref('flights-new')} class="btn btn--primary btn--compact">
           <PlusIcon />
-          <span>{fr.flights.addAction}</span>
+          <span>{m.flights.addAction}</span>
         </a>
       </header>
 
       <div class="board-strip">
-        <SplitFlap value={fr.flights.flapTitle} length={4} size="md" label={fr.flights.title} />
+        <SplitFlap value={m.flights.flapTitle} length={m.flights.flapTitle.length} size="md" label={m.flights.title} />
         <SplitFlap
           value={String(Math.min(upcomingCount, 99)).padStart(2, '0')}
           length={2}
           size="md"
           align="right"
-          label={fr.flights.flapCountLabel(upcomingCount)}
+          label={m.flights.flapCountLabel(upcomingCount)}
         />
       </div>
 
       {addedNotice && (
         <output class="notice-success" aria-live="polite">
-          {fr.flights.addedBanner(addedNotice.flightNumber)}
+          {m.flights.addedBanner(addedNotice.flightNumber)}
         </output>
       )}
 
@@ -197,7 +199,7 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
         <div class="notice-error notice-error--action" role="alert">
           <span>{error}</span>
           <button type="button" class="btn btn--secondary btn--compact" onClick={() => void load()}>
-            {fr.flights.retry}
+            {m.flights.retry}
           </button>
         </div>
       )}
@@ -207,37 +209,37 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
           <div class="skeleton-block skeleton-block--short" />
           <div class="skeleton-block skeleton-block--wide" />
           <div class="skeleton-block skeleton-block--wide" />
-          <span class="sr-only">{fr.app.loading}</span>
+          <span class="sr-only">{m.app.loading}</span>
         </div>
       ) : data ? (
         <>
           {tab === 'upcoming' && nextFlight && <NextFlightHero flight={nextFlight} />}
 
           <fieldset class="segmented segmented--2">
-            <legend class="sr-only">{fr.flights.tabsLabel}</legend>
+            <legend class="sr-only">{m.flights.tabsLabel}</legend>
             <button
               type="button"
               class="segmented-option"
               aria-pressed={tab === 'upcoming'}
               onClick={() => setTab('upcoming')}
             >
-              {fr.flights.tabUpcoming(upcomingCount)}
+              {m.flights.tabUpcoming(upcomingCount)}
             </button>
             <button type="button" class="segmented-option" aria-pressed={tab === 'past'} onClick={() => setTab('past')}>
-              {fr.flights.tabPast(pastCount)}
+              {m.flights.tabPast(pastCount)}
             </button>
           </fieldset>
 
           {visibleFlights.length === 0 ? (
             <section class="sheet empty-state">
               <h2 class="sheet-title">
-                {tab === 'upcoming' ? fr.flights.emptyUpcomingTitle : fr.flights.emptyPastTitle}
+                {tab === 'upcoming' ? m.flights.emptyUpcomingTitle : m.flights.emptyPastTitle}
               </h2>
-              <p class="body-muted">{tab === 'upcoming' ? fr.flights.emptyUpcomingBody : fr.flights.emptyPastBody}</p>
+              <p class="body-muted">{tab === 'upcoming' ? m.flights.emptyUpcomingBody : m.flights.emptyPastBody}</p>
               {tab === 'upcoming' && (
                 <a href={routeHref('flights-new')} class="btn btn--primary">
                   <PlusIcon />
-                  <span>{fr.flights.addFlightCta}</span>
+                  <span>{m.flights.addFlightCta}</span>
                 </a>
               )}
             </section>
@@ -245,7 +247,7 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
             <div class="stack">
               {grouped.map((group) => (
                 <section key={group.date} class="stack--tight">
-                  <h3 class="section-heading">{formatLocalDateHeading(group.date)}</h3>
+                  <h2 class="section-heading">{formatLocalDateHeading(group.date, locale)}</h2>
                   <div class="sheet sheet--flush">
                     <ul class="flight-list">
                       {group.items.map((flight) => (

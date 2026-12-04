@@ -2,7 +2,7 @@ import { memo } from 'preact/compat';
 import { useEffect, useState } from 'preact/hooks';
 import { computeFlightProgress, formatProgressPercent, withLivePosition } from '../../shared/flightProgress.ts';
 import type { Flight } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
+import type { Locale, Messages } from '../../shared/i18n/index.ts';
 import type { SheetSnap } from '../../shared/sheetSnap.ts';
 import type { WeatherByAirport } from '../../shared/weather.ts';
 import { getJson } from '../api.ts';
@@ -18,10 +18,12 @@ import {
   formatDurationMs,
   formatFlightTime,
   formatObservedUtc,
+  formatSpeedKt,
   formatUtcOffset,
   formatWeather,
   liveNote,
 } from '../format.ts';
+import { useLocale } from '../locale.ts';
 
 const REFRESH_MS = 30_000;
 const WEATHER_REFRESH_MS = 60_000;
@@ -59,14 +61,20 @@ function offsetAt(ms: number, tz: string): string {
   return Number.isFinite(ms) ? formatUtcOffset(ms, tz) : NO_VALUE;
 }
 
-function timeLeftLabel(phase: 'before' | 'airborne' | 'after', arrivalMs: number, nowMs: number): string {
-  if (phase === 'before') return fr.globe.flight.notStarted;
-  if (phase === 'after') return fr.globe.flight.landed;
-  return formatDurationMs(arrivalMs - nowMs);
+function timeLeftLabel(
+  phase: 'before' | 'airborne' | 'after',
+  arrivalMs: number,
+  nowMs: number,
+  locale: Locale,
+  m: Messages,
+): string {
+  if (phase === 'before') return m.globe.flight.notStarted;
+  if (phase === 'after') return m.globe.flight.landed;
+  return formatDurationMs(arrivalMs - nowMs, locale);
 }
 
 /** Latest METAR at both airports of a flight that has not landed. Nothing is shown when it is unavailable. */
-function WeatherBlock({ flight }: { flight: Flight }) {
+function WeatherBlock({ flight, locale, m }: { flight: Flight; locale: Locale; m: Messages }) {
   const [weather, setWeather] = useState<WeatherByAirport | null>(null);
   const pending = flight.status === 'scheduled' || flight.status === 'active';
   const end = flight.divertedTo ?? flight.destination;
@@ -96,17 +104,17 @@ function WeatherBlock({ flight }: { flight: Flight }) {
   });
   if (rows.length === 0) return null;
   return (
-    <section class="flight-sheet-weather" aria-label={fr.globe.weather.title} data-testid="flight-weather">
-      <h3 class="flight-sheet-weather-title">{fr.globe.weather.title}</h3>
+    <section class="flight-sheet-weather" aria-label={m.globe.weather.title} data-testid="flight-weather">
+      <h3 class="flight-sheet-weather-title">{m.globe.weather.title}</h3>
       <ul class="flight-sheet-weather-list">
         {rows.map(({ iata, obs }) => (
           <li key={iata}>
             <span class="mono flight-sheet-weather-code" translate={false}>
               {iata}
             </span>
-            <span>{formatWeather(obs)}</span>
+            <span>{formatWeather(obs, locale)}</span>
             <span class="flight-sheet-weather-time mono" translate={false}>
-              {fr.globe.weather.observed(formatObservedUtc(obs.observedAt))}
+              {m.globe.weather.observed(formatObservedUtc(obs.observedAt))}
             </span>
           </li>
         ))}
@@ -116,7 +124,17 @@ function WeatherBlock({ flight }: { flight: Flight }) {
 }
 
 /** Details of the open detent. Memoized: toggling the detent re-renders the sheet, not these rows. */
-const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: Flight; nowMs: number }) {
+const FlightDetails = memo(function FlightDetails({
+  flight,
+  nowMs,
+  locale,
+  m,
+}: {
+  flight: Flight;
+  nowMs: number;
+  locale: Locale;
+  m: Messages;
+}) {
   const progress = withLivePosition(flight, computeFlightProgress(flight, nowMs), nowMs);
   const { live } = progress;
   const tracked = flight.status === 'active' || flight.status === 'landed';
@@ -125,13 +143,16 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
   const cancelled = flight.status === 'cancelled';
   const distanceLine =
     progress.phase === 'airborne'
-      ? fr.globe.flight.distanceFlown(formatDistanceKm(progress.flownKm), formatDistanceKm(progress.remainingKm))
-      : fr.globe.flight.distanceTotal(formatDistanceKm(progress.totalKm));
+      ? m.globe.flight.distanceFlown(
+          formatDistanceKm(progress.flownKm, locale),
+          formatDistanceKm(progress.remainingKm, locale),
+        )
+      : m.globe.flight.distanceTotal(formatDistanceKm(progress.totalKm, locale));
   return (
     <>
       <dl class="flight-sheet-grid">
         <div class="flight-sheet-leg">
-          <dt>{fr.globe.flight.departure}</dt>
+          <dt>{m.globe.flight.departure}</dt>
           <dd>
             <SplitFlap value={flight.origin.iata} length={3} size="md" label={flight.origin.iata} />
             <span class="flight-sheet-time mono" translate={false}>
@@ -143,7 +164,7 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
           </dd>
         </div>
         <div class="flight-sheet-leg">
-          <dt>{fr.globe.flight.arrival}</dt>
+          <dt>{m.globe.flight.arrival}</dt>
           <dd>
             <SplitFlap value={end.iata} length={3} size="md" label={end.iata} />
             <span class="flight-sheet-time mono" translate={false}>
@@ -151,7 +172,7 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
               {offsetText && (
                 <sup class="day-offset">
                   <span aria-hidden="true">{offsetText}</span>
-                  <span class="sr-only"> ({fr.flights.dayOffsetLabel(flight.arrivalDayOffset)})</span>
+                  <span class="sr-only"> ({m.flights.dayOffsetLabel(flight.arrivalDayOffset)})</span>
                 </sup>
               )}
             </span>
@@ -164,58 +185,59 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
       {!cancelled && (
         <dl class="flight-sheet-facts">
           <div>
-            <dt>{fr.globe.flight.distance}</dt>
+            <dt>{m.globe.flight.distance}</dt>
             <dd class="mono" translate={false}>
               {distanceLine}
             </dd>
           </div>
           <div>
-            <dt>{fr.globe.flight.timeLeft}</dt>
+            <dt>{m.globe.flight.timeLeft}</dt>
             <dd class="mono" translate={false}>
-              {timeLeftLabel(progress.phase, progress.arrivalMs, nowMs)}
+              {timeLeftLabel(progress.phase, progress.arrivalMs, nowMs, locale, m)}
             </dd>
           </div>
           {live && (
             <>
               <div>
-                <dt>{fr.globe.flight.altitude}</dt>
+                <dt>{m.globe.flight.altitude}</dt>
                 <dd class="mono" translate={false}>
-                  {formatAltitudeFt(live.altitudeFt)}
+                  {formatAltitudeFt(live.altitudeFt, locale)}
                 </dd>
               </div>
               <div>
-                <dt>{fr.globe.flight.groundSpeed}</dt>
+                <dt>{m.globe.flight.groundSpeed}</dt>
                 <dd class="mono" translate={false}>
-                  {Math.round(live.groundSpeedKt)} kt
+                  {formatSpeedKt(live.groundSpeedKt, locale)}
                 </dd>
               </div>
             </>
           )}
           {tracked && (
             <div>
-              <dt>{flight.status === 'landed' ? fr.globe.flight.delayFinal : fr.globe.flight.delayEstimated}</dt>
+              <dt>{flight.status === 'landed' ? m.globe.flight.delayFinal : m.globe.flight.delayEstimated}</dt>
               <dd class="mono" translate={false}>
-                {formatDelay(flight.delayMinutes)}
+                {formatDelay(flight.delayMinutes, locale)}
               </dd>
             </div>
           )}
         </dl>
       )}
-      <WeatherBlock flight={flight} />
-      <p class="body-muted flight-sheet-note">{live ? liveNote(live.source) : fr.globe.flight.estimateNote}</p>
+      <WeatherBlock flight={flight} locale={locale} m={m} />
+      <p class="body-muted flight-sheet-note">{live ? liveNote(live.source, locale) : m.globe.flight.estimateNote}</p>
     </>
   );
 });
 
 export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClock }: FlightSheetProps) {
+  const { locale, m } = useLocale();
   const live = flight.status !== 'cancelled' && flight.status !== 'landed' && flight.status !== 'diverted';
   const nowMs = useNow(now, live);
   const progress = withLivePosition(flight, computeFlightProgress(flight, nowMs), nowMs);
-  const status = flightStatusDisplay(flight);
+  const status = flightStatusDisplay(flight, locale);
   const end = flight.divertedTo ?? flight.destination;
-  const percent = formatProgressPercent(progress.fraction);
+  const percent = formatProgressPercent(progress.fraction, locale);
   const cancelled = flight.status === 'cancelled';
-  const positionLabel = progress.live ? fr.globe.flight.live : fr.globe.flight.estimatedPosition;
+  const positionLabel = progress.live ? m.globe.flight.live : m.globe.flight.estimatedPosition;
   return (
     <BottomSheet
       titleId="flight-sheet-title"
@@ -237,7 +259,7 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
             <div
               class="progress"
               role="progressbar"
-              aria-label={fr.globe.flight.progressLabel}
+              aria-label={m.globe.flight.progressLabel}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress.fraction * 100)}
@@ -257,22 +279,22 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
                 <>
                   <span class="live-badge" data-testid="flight-live">
                     <span class="live-dot" aria-hidden="true" />
-                    {fr.globe.flight.live}
+                    {m.globe.flight.live}
                   </span>
                   {' · '}
                   <time class="mono" translate={false} dateTime={progress.live.observedAt}>
-                    {fr.globe.flight.liveUpdated(formatClockTime(Date.parse(progress.live.observedAt)))}
+                    {m.globe.flight.liveUpdated(formatClockTime(Date.parse(progress.live.observedAt), locale))}
                   </time>
                 </>
               ) : (
-                fr.globe.flight.estimatedPosition
+                m.globe.flight.estimatedPosition
               )}
             </p>
           )}
         </div>
       }
     >
-      <FlightDetails flight={flight} nowMs={nowMs} />
+      <FlightDetails flight={flight} nowMs={nowMs} locale={locale} m={m} />
     </BottomSheet>
   );
 }

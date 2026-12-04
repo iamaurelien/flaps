@@ -2,7 +2,7 @@
 
 Flaps is a self-hosted, mobile-first progressive web app to track your flights: upcoming and past flights, a 3D globe of your routes, a flight passport (distance, hours, countries, airlines), airport weather, simple push alerts (takeoff, landing) and iCal export. Split-flap look, passkey login, one Docker container, SQLite, no paid API.
 
-**Status:** milestones J0 to J6 are done (foundation, PWA shell, flights list and add screens, 3D globe, adsb.lol live tracker, NOAA airport weather, Web Push VAPID notifications, boarding-pass import); J7 (flight passport and iCal export) is in review. Real iPhone push delivery remains to be verified by the owner once deployed over HTTPS. Private deployment (JD) waits for the owner's explicit go-ahead. Details in [docs/JALONS.md](docs/JALONS.md).
+**Status:** milestones J0 to J9 are implemented (foundation, PWA shell, flights, 3D globe, adsb.lol live tracker + NOAA weather, Web Push VAPID, BCBP boarding-pass import, flight passport + iCal export, self-hosting scripts, FR/ES i18n and accessibility finish); see [CHANGELOG.md](CHANGELOG.md) and [docs/JALONS.md](docs/JALONS.md). Remaining hardware/owner checks before tagging `v0.1.0` and going live (JD): real iPhone checks (standalone PWA, push delivery, camera scan, native share — see [docs/CHECKLIST-IPHONE.md](docs/CHECKLIST-IPHONE.md)), real GPU 33 ms globe run, first live `adsb.lol`/NOAA check, and fresh-VPS install/rollback timing.
 
 **What works today:**
 
@@ -12,6 +12,8 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 - 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. With `FLAPS_PROVIDER=adsblol`, a flight in the air shows its real ADS-B position (badge “En direct” and update time, altitude, ground speed, estimated delay) and the sheet shows the latest METAR of both airports. With `FLAPS_PROVIDER=fake` the tracker simulates the position without any network and the sheet says so (“Position simulée”). Without a fresh position (older than 10 minutes), the position is estimated from the schedule.
 - Web Push VAPID notifications triggered by the flight tracker on takeoff and landing transitions (Declarative Web Push `web_push: 8030` with Service Worker fallback, deduplication, and opt-in controls in Settings; optional, requires `FLAPS_VAPID_*`).
 - Flight passport (J7): totals over flown flights only (distance, flight time, countries, airlines), a per-year route map (SVG) shareable as a PNG image, and an iCal (`.ics`) export of all flights from the Passport tab.
+- Self-hosting scripts (J8): `deploy/deploy.sh` (build, healthcheck, rollback) and `deploy/backup.sh` (WAL-safe SQLite snapshot and restore), documented in [docs/INSTALL.md](docs/INSTALL.md).
+- French & Spanish UI (J9): automatic detection from browser language with manual override in Settings, localized dates/numbers/durations, and accessibility audit (WCAG AA contrast, keyboard focus trap in bottom sheets, 44 px targets, ≥ 16 px inputs).
 
 **License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
 

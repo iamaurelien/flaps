@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { fr } from '../../shared/i18n/fr.ts';
+import { useLocale } from '../locale.ts';
 import { activeTab, type RouteId, routeHref, type TabId } from '../router.ts';
 import { GlobeIcon, PassportIcon, PlaneIcon, SettingsIcon } from './Icons.tsx';
 
@@ -9,19 +9,19 @@ interface TabItem {
   icon: ComponentChildren;
 }
 
-const ITEMS: readonly TabItem[] = [
-  { id: 'flights', label: fr.nav.flights, icon: <PlaneIcon /> },
-  { id: 'globe', label: fr.nav.globe, icon: <GlobeIcon /> },
-  { id: 'passport', label: fr.nav.passport, icon: <PassportIcon /> },
-  { id: 'settings', label: fr.nav.settings, icon: <SettingsIcon /> },
-];
-
 export function TabBar({ current }: { current: RouteId }) {
+  const { m } = useLocale();
   const active = activeTab(current);
+  const items: readonly TabItem[] = [
+    { id: 'flights', label: m.nav.flights, icon: <PlaneIcon /> },
+    { id: 'globe', label: m.nav.globe, icon: <GlobeIcon /> },
+    { id: 'passport', label: m.nav.passport, icon: <PassportIcon /> },
+    { id: 'settings', label: m.nav.settings, icon: <SettingsIcon /> },
+  ];
   return (
-    <nav class="tabbar" aria-label={fr.nav.label}>
+    <nav class="tabbar" aria-label={m.nav.label}>
       <div class="tabbar-inner">
-        {ITEMS.map((item) => (
+        {items.map((item) => (
           <a
             key={item.id}
             href={routeHref(item.id)}

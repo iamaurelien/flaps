@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
 import type { Flight } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
 import {
   flightStatusDisplay,
   formatDayOffsetBadge,
@@ -8,6 +7,7 @@ import {
   formatDurationMs,
   formatFlightTime,
 } from '../format.ts';
+import { useLocale } from '../locale.ts';
 import { TrashIcon } from './Icons.tsx';
 import { SplitFlap } from './SplitFlap.tsx';
 
@@ -16,44 +16,46 @@ export interface FlightRowProps {
   /** Without `onDelete` the row is read-only (no delete button), e.g. in the globe trip list. */
   onDelete?: (id: string) => Promise<void>;
   deleting?: boolean;
-  /** Called on activation of the row link; the detail view does not exist yet, so nothing navigates. */
+  /** When set, renders an interactive button (e.g. picking a flight from the globe trips sheet). */
   onSelect?: (flight: Flight) => void;
 }
 
 export function FlightRow({ flight, onDelete, deleting = false, onSelect }: FlightRowProps) {
+  const { locale, m } = useLocale();
   const [confirming, setConfirming] = useState(false);
   const depTime = formatFlightTime(flight.scheduledDeparture, flight.origin.tz);
   const arrTime = formatFlightTime(flight.scheduledArrival, flight.destination.tz);
-  const status = flightStatusDisplay(flight);
+  const status = flightStatusDisplay(flight, locale);
   const offsetText = formatDayOffsetBadge(flight.arrivalDayOffset);
-  const offsetLabel = fr.flights.dayOffsetLabel(flight.arrivalDayOffset);
+  const offsetLabel = m.flights.dayOffsetLabel(flight.arrivalDayOffset);
   const isCancelled = flight.status === 'cancelled';
   const durationMs = Date.parse(flight.scheduledArrival) - Date.parse(flight.scheduledDeparture);
   const destIata = flight.divertedTo?.iata ?? flight.destination.iata;
+  const mainBody = (
+    <>
+      <SplitFlap value={destIata} length={3} size="sm" label={destIata} class="flight-row-flap" />
+      <div class="flight-row-ident">
+        <span class="flight-number mono" translate={false}>
+          {flight.flightNumber}
+        </span>
+        <span class="flight-route mono" translate={false}>
+          {flight.origin.iata} → {flight.destination.iata} · {formatDurationMs(durationMs, locale)} ·{' '}
+          {formatDistanceKm(flight.distanceKm, locale)}
+        </span>
+      </div>
+    </>
+  );
 
   return (
     <li class="flight-row" id={`flight-${flight.id}`} tabIndex={-1}>
       <div class="flight-row-top">
-        <a
-          href={`#/flights/${flight.id}`}
-          class="flight-row-main"
-          onClick={(e) => {
-            // Detail view arrives in J4; keep row focusable and navigable without jumping away.
-            e.preventDefault();
-            onSelect?.(flight);
-          }}
-        >
-          <SplitFlap value={destIata} length={3} size="sm" label={destIata} class="flight-row-flap" />
-          <div class="flight-row-ident">
-            <span class="flight-number mono" translate={false}>
-              {flight.flightNumber}
-            </span>
-            <span class="flight-route mono" translate={false}>
-              {flight.origin.iata} → {flight.destination.iata} · {formatDurationMs(durationMs)} ·{' '}
-              {formatDistanceKm(flight.distanceKm)}
-            </span>
-          </div>
-        </a>
+        {onSelect ? (
+          <button type="button" class="flight-row-main" onClick={() => onSelect(flight)}>
+            {mainBody}
+          </button>
+        ) : (
+          <div class="flight-row-main">{mainBody}</div>
+        )}
 
         {onDelete && (
           <div class="flight-row-actions">
@@ -68,17 +70,17 @@ export function FlightRow({ flight, onDelete, deleting = false, onSelect }: Flig
                     setConfirming(false);
                   }}
                 >
-                  {fr.flights.deleteConfirm}
+                  {m.flights.deleteConfirm}
                 </button>
                 <button type="button" class="btn-inline" disabled={deleting} onClick={() => setConfirming(false)}>
-                  {fr.flights.deleteCancel}
+                  {m.flights.deleteCancel}
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 class="icon-btn"
-                aria-label={fr.flights.deleteButton(flight.flightNumber)}
+                aria-label={m.flights.deleteButton(flight.flightNumber)}
                 disabled={deleting}
                 onClick={() => setConfirming(true)}
               >

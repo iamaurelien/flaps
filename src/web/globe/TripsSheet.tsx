@@ -1,8 +1,8 @@
 import type { Flight, FlightList } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
 import type { SheetSnap } from '../../shared/sheetSnap.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { FlightRow } from '../components/FlightRow.tsx';
+import { useLocale } from '../locale.ts';
 
 export interface TripsSheetProps {
   flights: FlightList | null;
@@ -30,6 +30,7 @@ function Group({ heading, items, onSelect }: { heading: string; items: Flight[];
 
 /** Accessible list of all flights; the map behind stays usable (non-modal sheet). */
 export function TripsSheet({ flights, snap, onSnapChange, onClose, onSelect }: TripsSheetProps) {
+  const { m } = useLocale();
   const upcoming = flights?.upcoming ?? [];
   const past = flights?.past ?? [];
   return (
@@ -38,15 +39,15 @@ export function TripsSheet({ flights, snap, onSnapChange, onClose, onSelect }: T
       snap={snap}
       onSnapChange={onSnapChange}
       onClose={onClose}
-      title={fr.globe.tripsTitle}
-      preview={<p class="flight-sheet-estimate">{fr.globe.tripsSummary(upcoming.length, past.length)}</p>}
+      title={m.globe.tripsTitle}
+      preview={<p class="flight-sheet-estimate">{m.globe.tripsSummary(upcoming.length, past.length)}</p>}
     >
       {upcoming.length + past.length === 0 ? (
-        <p class="body-muted">{fr.globe.tripsEmpty}</p>
+        <p class="body-muted">{m.globe.tripsEmpty}</p>
       ) : (
         <div class="stack">
-          <Group heading={fr.globe.tripsUpcoming} items={upcoming} onSelect={onSelect} />
-          <Group heading={fr.globe.tripsPast} items={past} onSelect={onSelect} />
+          <Group heading={m.globe.tripsUpcoming} items={upcoming} onSelect={onSelect} />
+          <Group heading={m.globe.tripsPast} items={past} onSelect={onSelect} />
         </div>
       )}
     </BottomSheet>

@@ -1,36 +1,43 @@
 import type { Flight } from '../shared/flights.ts';
-import { fr } from '../shared/i18n/fr.ts';
+import { BCP47_BY_LOCALE, getMessages, type Locale } from '../shared/i18n/index.ts';
 import { localTime, offsetMinutes } from '../shared/time.ts';
 import type { WeatherObs } from '../shared/weather.ts';
+import { getActiveLocale } from './locale.ts';
 
-const dateHeadingFmt = new Intl.DateTimeFormat('fr-FR', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'long',
-  timeZone: 'UTC',
-});
+const dateHeadingFmts: Record<Locale, Intl.DateTimeFormat> = {
+  fr: new Intl.DateTimeFormat(BCP47_BY_LOCALE.fr, { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' }),
+  es: new Intl.DateTimeFormat(BCP47_BY_LOCALE.es, { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' }),
+};
 
-const numberFmt = new Intl.NumberFormat('fr-FR');
+const numberFmts: Record<Locale, Intl.NumberFormat> = {
+  fr: new Intl.NumberFormat(BCP47_BY_LOCALE.fr),
+  es: new Intl.NumberFormat(BCP47_BY_LOCALE.es),
+};
 
-export function formatLocalDateHeading(isoDate: string): string {
+const clockFmts: Record<Locale, Intl.DateTimeFormat> = {
+  fr: new Intl.DateTimeFormat(BCP47_BY_LOCALE.fr, { hour: '2-digit', minute: '2-digit' }),
+  es: new Intl.DateTimeFormat(BCP47_BY_LOCALE.es, { hour: '2-digit', minute: '2-digit' }),
+};
+
+export function formatLocalDateHeading(isoDate: string, locale: Locale = getActiveLocale()): string {
   const ms = Date.parse(`${isoDate}T12:00:00Z`);
   if (Number.isNaN(ms)) return isoDate;
-  return dateHeadingFmt.format(ms);
+  return dateHeadingFmts[locale].format(ms);
 }
 
 export function formatFlightTime(isoUtc: string, tz: string): string {
   return localTime(Date.parse(isoUtc), tz);
 }
 
-export function formatDurationMs(ms: number): string {
+export function formatDurationMs(ms: number, locale: Locale = getActiveLocale()): string {
   const totalMin = Math.max(0, Math.round(ms / 60_000));
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  return `${h} h ${String(m).padStart(2, '0')}`;
+  return getMessages(locale).format.duration(h, m);
 }
 
-export function formatDistanceKm(km: number): string {
-  return `${numberFmt.format(Math.round(km))} km`;
+export function formatDistanceKm(km: number, locale: Locale = getActiveLocale()): string {
+  return `${numberFmts[locale].format(Math.round(km))} km`;
 }
 
 export function formatUtcOffset(ms: number, tz: string): string {
@@ -50,52 +57,58 @@ export function formatDayOffsetBadge(offset: number): string {
 
 export type StatusTone = 'ontime' | 'delayed' | 'cancelled' | 'neutral';
 
-export function flightStatusDisplay(flight: Flight): { label: string; tone: StatusTone } {
+export function flightStatusDisplay(
+  flight: Flight,
+  locale: Locale = getActiveLocale(),
+): { label: string; tone: StatusTone } {
+  const status = getMessages(locale).flights.status;
   if (flight.status === 'cancelled') {
-    return { label: fr.flights.status.cancelled, tone: 'cancelled' };
+    return { label: status.cancelled, tone: 'cancelled' };
   }
   if (flight.status === 'diverted') {
-    const label = flight.divertedTo
-      ? fr.flights.status.diverted(flight.divertedTo.iata)
-      : fr.flights.status.divertedGeneric;
+    const label = flight.divertedTo ? status.diverted(flight.divertedTo.iata) : status.divertedGeneric;
     return { label, tone: 'delayed' };
   }
   if (flight.delayMinutes >= 15) {
-    return { label: fr.flights.status.delayed(flight.delayMinutes), tone: 'delayed' };
+    return { label: status.delayed(flight.delayMinutes), tone: 'delayed' };
   }
   if (flight.status === 'active') {
-    return { label: fr.flights.status.active, tone: 'ontime' };
+    return { label: status.active, tone: 'ontime' };
   }
   if (flight.status === 'landed') {
-    return { label: fr.flights.status.landed, tone: 'neutral' };
+    return { label: status.landed, tone: 'neutral' };
   }
-  return { label: fr.flights.status.scheduled, tone: 'ontime' };
+  return { label: status.scheduled, tone: 'ontime' };
 }
-
-const clockFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 /** Time of day on the device clock ("14:32"), for "updated at" labels. */
-export function formatClockTime(ms: number): string {
-  return Number.isFinite(ms) ? clockFmt.format(ms) : '—';
+export function formatClockTime(ms: number, locale: Locale = getActiveLocale()): string {
+  return Number.isFinite(ms) ? clockFmts[locale].format(ms) : '—';
 }
 
-export function formatAltitudeFt(ft: number): string {
-  return `${numberFmt.format(Math.round(ft))} ft`;
+export function formatAltitudeFt(ft: number, locale: Locale = getActiveLocale()): string {
+  return `${numberFmts[locale].format(Math.round(ft))} ft`;
+}
+
+export function formatSpeedKt(kt: number, locale: Locale = getActiveLocale()): string {
+  return getMessages(locale).format.speedKt(numberFmts[locale].format(Math.round(kt)));
 }
 
 /** Delay in minutes for the sheet: "À l'heure", "+25 min", "−5 min". */
-export function formatDelay(min: number): string {
-  return min === 0 ? fr.globe.flight.onTime : fr.globe.flight.delayValue(min);
+export function formatDelay(min: number, locale: Locale = getActiveLocale()): string {
+  const f = getMessages(locale).globe.flight;
+  return min === 0 ? f.onTime : f.delayValue(min);
 }
 
 /** Note under the sheet when the position is live: ADS-B from adsb.lol, or the demo provider's simulation. */
-export function liveNote(source: 'fake' | 'adsblol'): string {
-  return source === 'fake' ? fr.globe.flight.liveNoteFake : fr.globe.flight.liveNote;
+export function liveNote(source: 'fake' | 'adsblol', locale: Locale = getActiveLocale()): string {
+  const f = getMessages(locale).globe.flight;
+  return source === 'fake' ? f.liveNoteFake : f.liveNote;
 }
 
 /** One compact line: conditions, wind, temperature ("Pluie · vent 270° 12 kt, raf. 21 · 18 °C"). */
-export function formatWeather(w: WeatherObs): string {
-  const w8 = fr.globe.weather;
+export function formatWeather(w: WeatherObs, locale: Locale = getActiveLocale()): string {
+  const w8 = getMessages(locale).globe.weather;
   const conditions = w.phenomenon ? w8.phenomenon[w.phenomenon] : w.sky ? w8.sky[w.sky] : null;
   const wind = w.windKt === null ? null : w.windKt === 0 ? w8.calm : w8.wind(w.windDirDeg, w.windKt, w.gustKt);
   const temp = w.tempC === null ? null : w8.temperature(w.tempC);

@@ -2,7 +2,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { Marker } from 'maplibre-gl';
 import { computeFlightProgress, type FlightProgress, withLivePosition } from '../../shared/flightProgress.ts';
 import type { Flight, FlightList } from '../../shared/flights.ts';
-import { fr } from '../../shared/i18n/fr.ts';
+import { getActiveMessages } from '../locale.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const REFRESH_MS = 30_000;
@@ -136,7 +136,7 @@ export function createPlaneController(
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'globe-plane';
-        el.setAttribute('aria-label', fr.globe.planeLabel(flight.flightNumber, isLive));
+        el.setAttribute('aria-label', getActiveMessages().globe.planeLabel(flight.flightNumber, isLive));
         el.dataset.flightId = id;
         const icon = buildIcon();
         el.append(icon);
@@ -153,7 +153,9 @@ export function createPlaneController(
       plane.progress = progress;
       if (plane.live !== isLive) {
         plane.live = isLive;
-        plane.marker.getElement().setAttribute('aria-label', fr.globe.planeLabel(flight.flightNumber, isLive));
+        plane.marker
+          .getElement()
+          .setAttribute('aria-label', getActiveMessages().globe.planeLabel(flight.flightNumber, isLive));
       }
       // Position and heading change by a fraction of a degree per 30 s tick: skip no-op marker updates.
       const [lon, lat] = progress.position;

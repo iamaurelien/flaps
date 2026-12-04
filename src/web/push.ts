@@ -1,5 +1,7 @@
+import type { Locale } from '../shared/i18n/index.ts';
 import { base64UrlToUint8Array, type PushStatusResponse } from '../shared/push.ts';
 import { getJson, postJson } from './api.ts';
+import { getActiveLocale } from './locale.ts';
 
 export interface BrowserPushState {
   supported: boolean;
@@ -42,7 +44,10 @@ export async function loadPushState(
   };
 }
 
-export async function enablePush(publicKey: string): Promise<'subscribed' | 'denied' | 'dismissed'> {
+export async function enablePush(
+  publicKey: string,
+  locale: Locale = getActiveLocale(),
+): Promise<'subscribed' | 'denied' | 'dismissed'> {
   if (!isPushSupported() || Notification.permission === 'denied') return 'denied';
   if (Notification.permission === 'default') {
     const perm = await Notification.requestPermission();
@@ -60,8 +65,25 @@ export async function enablePush(publicKey: string): Promise<'subscribed' | 'den
   }
   const { endpoint, keys } = sub.toJSON();
   if (!endpoint || !keys?.p256dh || !keys.auth) throw new Error('invalid_push_subscription');
-  await postJson('/api/push/subscriptions', { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } });
+  await postJson('/api/push/subscriptions', { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, locale });
   return 'subscribed';
+}
+
+/** Silently re-upserts an existing browser push subscription with the new UI locale (no permission prompt). */
+export async function syncPushLocale(
+  locale: Locale,
+  send: (body: { endpoint: string; keys: { p256dh: string; auth: string }; locale: Locale }) => Promise<unknown> = (
+    body,
+  ) => postJson('/api/push/subscriptions', body),
+): Promise<boolean> {
+  if (!isPushSupported() || Notification.permission !== 'granted') return false;
+  const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined);
+  const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+  if (!sub) return false;
+  const { endpoint, keys } = sub.toJSON();
+  if (!endpoint || !keys?.p256dh || !keys.auth) return false;
+  await send({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, locale }).catch(() => undefined);
+  return true;
 }
 
 export async function disablePush(): Promise<void> {

@@ -99,6 +99,34 @@ describe('migrations', () => {
     db.close();
   });
 
+  it('upgrade a J5 database: existing push subscriptions default to fr and reject unsupported locales', () => {
+    const dir = tmp();
+    const old = new DatabaseSync(join(dir, 'flaps.db'));
+    const pre = [
+      '0001_init.sql',
+      '0002_flights.sql',
+      '0003_flight_live.sql',
+      '0004_flight_live_source.sql',
+      '0005_push.sql',
+    ];
+    for (const file of pre) {
+      old.exec(readFileSync(new URL(`../src/server/db/migrations/${file}`, import.meta.url), 'utf8'));
+      old.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, 0)').run(file);
+    }
+    old
+      .prepare(
+        "INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at) VALUES ('s1', 'https://web.push.apple.com/a', 'k', 'a', 1)",
+      )
+      .run();
+    old.close();
+
+    const db = openDatabase(dir);
+    expect(db.prepare('SELECT locale FROM push_subscriptions WHERE id = ?').get('s1')).toEqual({ locale: 'fr' });
+    expect(() => db.exec("UPDATE push_subscriptions SET locale = 'de'")).toThrow(/CHECK/);
+    expect(runMigrations(db)).toEqual([]);
+    db.close();
+  });
+
   it('store no PNR, seat or booking column anywhere', () => {
     const db = openDatabase(':memory:');
     expect(tableColumns(db).filter((c) => /pnr|seat|booking/i.test(c))).toEqual([]);

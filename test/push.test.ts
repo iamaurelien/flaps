@@ -247,6 +247,85 @@ describe('push subscription API', () => {
     expect(delRes.status).toBe(204);
     expect((await app.request(del(`/api/push/subscriptions/${created.id}`, cookie))).status).toBe(404);
   });
+
+  it('rejects unsupported locale with 400, persists es/fr via upsert, and delivers localized encrypted payloads', async () => {
+    const vapid = makeVapidConfig();
+    const sent: PushTransportRequest[] = [];
+    const { app, db, store, push, pushStore } = buildTestEnv({
+      vapid,
+      pushTransport: async (req) => {
+        sent.push(req);
+        return { status: 201 };
+      },
+    });
+    const cookie = createSessionCookie(db, store);
+    const subEs = makeSubscriber('https://web.push.apple.com/locale-es-device');
+    const subFr = makeSubscriber('https://fcm.googleapis.com/fcm/send/locale-fr-device');
+
+    for (const badLocale of ['de', 'en', '', 123]) {
+      const res = await app.request(
+        post(
+          '/api/push/subscriptions',
+          { endpoint: subEs.endpoint, keys: { p256dh: subEs.p256dh, auth: subEs.auth }, locale: badLocale },
+          cookie,
+        ),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'invalid_input', fields: { locale: 'invalid' } });
+    }
+
+    // Subscribe one Spanish device and one French device through the HTTP route
+    const resEs = await app.request(
+      post(
+        '/api/push/subscriptions',
+        { endpoint: subEs.endpoint, keys: { p256dh: subEs.p256dh, auth: subEs.auth }, locale: 'es' },
+        cookie,
+      ),
+    );
+    expect(resEs.status).toBe(201);
+    const resFr = await app.request(
+      post(
+        '/api/push/subscriptions',
+        { endpoint: subFr.endpoint, keys: { p256dh: subFr.p256dh, auth: subFr.auth }, locale: 'fr' },
+        cookie,
+      ),
+    );
+    expect(resFr.status).toBe(201);
+
+    // Takeoff transition: each device receives a ciphertext in its own stored locale
+    const takeoffRes = await push.notifyStatusChange('scheduled', SAMPLE_FLIGHT);
+    expect(takeoffRes).toEqual({ status: 'sent', sent: 2, revoked: 0, failed: 0 });
+    expect(sent).toHaveLength(2);
+    const reqFor = (slice: PushTransportRequest[], endpoint: string) => {
+      const req = slice.find((r) => r.endpoint === endpoint);
+      if (!req) throw new Error(`missing delivery for ${endpoint}`);
+      return req;
+    };
+    const esTakeoff = decryptAes128Gcm(reqFor(sent, subEs.endpoint).body, subEs);
+    const frTakeoff = decryptAes128Gcm(reqFor(sent, subFr.endpoint).body, subFr);
+    expect(esTakeoff.notification.lang).toBe('es');
+    expect(esTakeoff.notification.title).toBe('AF1234 · CDG → JFK');
+    expect(esTakeoff.notification.body).toBe('Despegue confirmado · Retraso +25 min');
+    expect(frTakeoff.notification.lang).toBe('fr');
+    expect(frTakeoff.notification.body).toBe('Décollage confirmé · Retard +25 min');
+
+    // Upsert the same endpoint with locale: 'fr' updates the stored locale in place
+    const updateRes = await app.request(
+      post(
+        '/api/push/subscriptions',
+        { endpoint: subEs.endpoint, keys: { p256dh: subEs.p256dh, auth: subEs.auth }, locale: 'fr' },
+        cookie,
+      ),
+    );
+    expect(updateRes.status).toBe(201);
+    expect(pushStore.listActive().find((s) => s.endpoint === subEs.endpoint)?.locale).toBe('fr');
+
+    const landingRes = await push.notifyStatusChange('active', { ...SAMPLE_FLIGHT, status: 'landed', delayMinutes: 0 });
+    expect(landingRes).toEqual({ status: 'sent', sent: 2, revoked: 0, failed: 0 });
+    const updatedLanding = decryptAes128Gcm(reqFor(sent.slice(2), subEs.endpoint).body, subEs);
+    expect(updatedLanding.notification.lang).toBe('fr');
+    expect(updatedLanding.notification.body).toBe('Atterri à JFK');
+  });
 });
 
 describe('push notification delivery, idempotency, revocation and privacy', () => {
