@@ -32,17 +32,24 @@ async function main(): Promise<void> {
   const store = new AuthStore(db);
   const airports = loadAirports();
   const repo = new FlightRepo(db, airports, Date.now);
-  const { lookup, weather, tracker } = createRuntime({ provider: config.provider, db, airports, repo, logger });
-  if (config.seedFake && config.provider === 'fake') {
-    const seeded = await seedFakeFlights(repo, airports, new Date());
-    if (seeded > 0) logger.info('fake_flights_seeded', { count: seeded });
-  }
   const push = new PushService({
     store: new PushStore(db, Date.now),
     vapid: config.vapid,
     origin: config.origin,
     logger,
   });
+  const { lookup, weather, tracker } = createRuntime({
+    provider: config.provider,
+    db,
+    airports,
+    repo,
+    logger,
+    notifier: push,
+  });
+  if (config.seedFake && config.provider === 'fake') {
+    const seeded = await seedFakeFlights(repo, airports, new Date());
+    if (seeded > 0) logger.info('fake_flights_seeded', { count: seeded });
+  }
   const app = createApp({
     config,
     logger,

@@ -257,6 +257,8 @@ export const fr = {
       hintUnconfigured: 'Clés VAPID non configurées sur le serveur.',
       errorSubscribe: 'Impossible d’activer les notifications. Réessayez.',
       errorUnsubscribe: 'Impossible de désactiver les notifications. Réessayez.',
+      statusError: 'Erreur',
+      hintError: 'Impossible de vérifier l’état des notifications. Rechargez ou reconnectez-vous.',
     },
   },
   push: {

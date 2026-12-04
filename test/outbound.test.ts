@@ -67,6 +67,6 @@ describe('outbound requests are limited to docs/PROVIDERS.md', () => {
     await new NoaaWeather(env.db).get(['LFPG', 'KJFK']);
     expect(trap.calls).toHaveLength(2);
     expect(trap.violations).toEqual([]);
-    expect(documentedUrlPatterns().length).toBe(3);
+    expect(documentedUrlPatterns().length).toBe(6);
   });
 });

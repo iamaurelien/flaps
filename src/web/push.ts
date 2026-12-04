@@ -8,6 +8,7 @@ export interface BrowserPushState {
   publicKey: string | null;
   activeSubscriptions: number;
   subscribed: boolean;
+  error: boolean;
 }
 
 const EMPTY_STATUS: PushStatusResponse = { configured: false, publicKey: null, activeSubscriptions: 0 };
@@ -15,16 +16,30 @@ const EMPTY_STATUS: PushStatusResponse = { configured: false, publicKey: null, a
 export const isPushSupported = (): boolean =>
   typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
 
-export async function loadPushState(): Promise<BrowserPushState> {
-  const status = await getJson<PushStatusResponse>('/api/push/status').catch(() => EMPTY_STATUS);
-  if (!isPushSupported()) return { supported: false, permission: 'unsupported', ...status, subscribed: false };
-  const permission = Notification.permission;
+export async function loadPushState(
+  fetchStatus: () => Promise<PushStatusResponse> = () => getJson<PushStatusResponse>('/api/push/status'),
+): Promise<BrowserPushState> {
+  const supported = isPushSupported();
+  const permission: NotificationPermission | 'unsupported' = supported ? Notification.permission : 'unsupported';
+  let status: PushStatusResponse;
+  try {
+    status = await fetchStatus();
+  } catch {
+    return { supported, permission, ...EMPTY_STATUS, subscribed: false, error: true };
+  }
+  if (!supported) return { supported: false, permission: 'unsupported', ...status, subscribed: false, error: false };
   const reg =
     permission === 'granted' && status.configured
       ? await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
       : undefined;
   const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
-  return { supported: true, permission, ...status, subscribed: sub !== null && status.activeSubscriptions > 0 };
+  return {
+    supported: true,
+    permission,
+    ...status,
+    subscribed: sub !== null && status.activeSubscriptions > 0,
+    error: false,
+  };
 }
 
 export async function enablePush(publicKey: string): Promise<'subscribed' | 'denied' | 'dismissed'> {

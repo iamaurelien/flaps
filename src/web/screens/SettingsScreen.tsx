@@ -23,6 +23,7 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
 
 function pushDisplay(push: BrowserPushState) {
   const t = fr.settings.notifications;
+  if (push.error) return { tone: 'cancelled', text: t.statusError, hint: t.hintError };
   if (!push.supported) return { tone: 'neutral', text: t.statusUnsupported, hint: t.hintUnsupported };
   if (!push.configured) return { tone: 'neutral', text: t.statusUnconfigured, hint: t.hintUnconfigured };
   if (push.permission === 'denied') return { tone: 'neutral', text: t.statusDenied, hint: t.hintDenied };
@@ -46,7 +47,7 @@ function NotificationsSection() {
 
   if (!push) return null;
   const { tone, text, hint } = pushDisplay(push);
-  const canAct = push.supported && push.configured && push.permission !== 'denied';
+  const canAct = !push.error && push.supported && push.configured && push.permission !== 'denied';
   const label = busy
     ? push.subscribed
       ? t.disablingBusy

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/server/db/sqlite.ts';
 
-const SQL_0004 = readFileSync(new URL('../src/server/db/migrations/0004_push.sql', import.meta.url), 'utf8');
+const SQL_0005 = readFileSync(new URL('../src/server/db/migrations/0005_push.sql', import.meta.url), 'utf8');
 const SQL_0002 = readFileSync(new URL('../src/server/db/migrations/0002_flights.sql', import.meta.url), 'utf8');
 const SQL_0001 = readFileSync(new URL('../src/server/db/migrations/0001_init.sql', import.meta.url), 'utf8');
 const dirs: string[] = [];
@@ -24,13 +24,13 @@ const tableColumns = (db: DatabaseSync): string[] =>
   );
 
 describe('migrations', () => {
-  it('are replayable: a second run applies nothing and the raw 0002/0004 SQL run twice', () => {
+  it('are replayable: a second run applies nothing and the raw 0002/0005 SQL run twice', () => {
     const db = openDatabase(':memory:');
     expect(runMigrations(db)).toEqual([]);
     db.exec(SQL_0002);
     db.exec(SQL_0002);
-    db.exec(SQL_0004);
-    db.exec(SQL_0004);
+    db.exec(SQL_0005);
+    db.exec(SQL_0005);
     expect(tableColumns(db)).toEqual(
       expect.arrayContaining([
         'flight_number',
@@ -38,6 +38,7 @@ describe('migrations', () => {
         'diverted_to',
         'key',
         'count',
+        'source',
         'endpoint',
         'p256dh',
         'auth',
@@ -61,6 +62,7 @@ describe('migrations', () => {
     for (const table of [
       'trips',
       'flights',
+      'flight_live',
       'lookup_cache',
       'request_quota',
       'push_subscriptions',

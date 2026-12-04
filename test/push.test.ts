@@ -3,10 +3,11 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigError, loadConfig } from '../src/server/config.ts';
 import type { Logger } from '../src/server/logger.ts';
-import type { PushTransportRequest } from '../src/server/push/service.ts';
+import { PushService, PushStore, type PushTransportRequest } from '../src/server/push/service.ts';
 import { encryptPushPayload, generateVapidKeys, signVapidHeader, type VapidConfig } from '../src/server/push/vapid.ts';
+import { createRuntime } from '../src/server/runtime.ts';
 import type { DeclarativePushPayload, PushFlightSnapshot } from '../src/shared/push.ts';
-import { buildTestEnv, createSessionCookie, del, get, NOW_MS, post } from './helpers.ts';
+import { buildTestEnv, createSessionCookie, del, get, NOW_MS, ORIGIN, post, silentLogger } from './helpers.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -338,7 +339,7 @@ describe('push notification delivery, idempotency, revocation and privacy', () =
     pushStore.upsertSubscription({ endpoint: sub404.endpoint, p256dh: sub404.p256dh, auth: sub404.auth });
 
     const res1 = await push.notifyTransition(SAMPLE_FLIGHT, 'takeoff');
-    expect(res1).toEqual({ status: 'sent', sent: 0, revoked: 2, failed: 0 });
+    expect(res1).toEqual({ status: 'failed', sent: 0, revoked: 2, failed: 0 });
     expect(pushStore.countActive()).toBe(0);
     expect(calls).toHaveLength(2);
 
@@ -353,5 +354,195 @@ describe('push notification delivery, idempotency, revocation and privacy', () =
     expect(allLogs).not.toContain(sub410.endpoint);
     expect(allLogs).not.toContain(sub410.p256dh);
     expect(allLogs).not.toContain(sub410.auth);
+  });
+
+  it('returns status failed when no subscription succeeds and never leaks endpoint URLs from thrown errors', async () => {
+    const vapid = makeVapidConfig();
+    const logEntries: string[] = [];
+    const logger: Logger = {
+      debug: (msg, fields) => logEntries.push(JSON.stringify({ msg, fields })),
+      info: (msg, fields) => logEntries.push(JSON.stringify({ msg, fields })),
+      warn: (msg, fields) => logEntries.push(JSON.stringify({ msg, fields })),
+      error: (msg, fields) => logEntries.push(JSON.stringify({ msg, fields })),
+    };
+    const sub500 = makeSubscriber('https://fcm.googleapis.com/fcm/send/server-error-token');
+    const subThrow = makeSubscriber('https://web.push.apple.com/secret-throw-token');
+    const { push, pushStore } = buildTestEnv({
+      vapid,
+      logger,
+      pushTransport: async (req) => {
+        if (req.endpoint === subThrow.endpoint) throw new TypeError(`fetch failed for ${req.endpoint}`);
+        return { status: 500 };
+      },
+    });
+    pushStore.upsertSubscription({ endpoint: sub500.endpoint, p256dh: sub500.p256dh, auth: sub500.auth });
+    pushStore.upsertSubscription({ endpoint: subThrow.endpoint, p256dh: subThrow.p256dh, auth: subThrow.auth });
+
+    const res = await push.notifyTransition(SAMPLE_FLIGHT, 'takeoff');
+    expect(res).toEqual({ status: 'failed', sent: 0, revoked: 0, failed: 2 });
+    expect(logEntries.join('\n')).not.toContain('secret-throw-token');
+
+    // At-most-once: a subsequent replay does not re-deliver
+    expect(await push.notifyTransition(SAMPLE_FLIGHT, 'takeoff')).toEqual({
+      status: 'duplicate',
+      sent: 0,
+      revoked: 0,
+      failed: 0,
+    });
+  });
+
+  it('preserves idempotency across restarts (new PushStore and PushService on the same database)', async () => {
+    const vapid = makeVapidConfig();
+    const sub = makeSubscriber();
+    const sent: PushTransportRequest[] = [];
+    const transport = async (req: PushTransportRequest) => {
+      sent.push(req);
+      return { status: 201 };
+    };
+    const { db, push, pushStore, now } = buildTestEnv({ vapid, pushTransport: transport });
+    pushStore.upsertSubscription({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth });
+
+    expect(await push.notifyStatusChange('scheduled', SAMPLE_FLIGHT)).toEqual({
+      status: 'sent',
+      sent: 1,
+      revoked: 0,
+      failed: 0,
+    });
+    expect(sent).toHaveLength(1);
+
+    // Simulate process restart: fresh PushStore + PushService bound to the same SQLite database
+    const restarted = new PushService({
+      store: new PushStore(db, now),
+      vapid,
+      origin: ORIGIN,
+      transport,
+      now,
+      logger: silentLogger,
+    });
+    expect(await restarted.notifyStatusChange('scheduled', SAMPLE_FLIGHT)).toEqual({
+      status: 'duplicate',
+      sent: 0,
+      revoked: 0,
+      failed: 0,
+    });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('triggers exactly two transitions (takeoff then landing) from Tracker on FakeProvider without network', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const vapid = makeVapidConfig();
+    const sub = makeSubscriber();
+    const sent: PushTransportRequest[] = [];
+    const env = buildTestEnv({
+      vapid,
+      pushTransport: async (req) => {
+        sent.push(req);
+        return { status: 201 };
+      },
+    });
+    env.pushStore.upsertSubscription({ endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth });
+
+    const origin = env.airports.get('CDG');
+    const destination = env.airports.get('JFK');
+    if (!origin || !destination) throw new Error('missing airports');
+    const schedDep = NOW_MS + 30 * 60_000;
+    const schedArr = schedDep + 8 * 3600_000;
+    const flight = env.repo.insert({
+      flightNumber: 'AF1234',
+      airlineIata: 'AF',
+      airlineName: 'Air France',
+      flightDate: '2026-06-15',
+      origin,
+      destination,
+      divertedTo: null,
+      schedDep,
+      schedArr,
+      actualDep: null,
+      actualArr: null,
+      delayMin: 0,
+      status: 'scheduled',
+      source: 'manual',
+      tripId: null,
+      arrivalDayOffset: undefined,
+    });
+    if (!flight) throw new Error('insert failed');
+
+    const { tracker } = createRuntime({
+      provider: 'fake',
+      db: env.db,
+      airports: env.airports,
+      repo: env.repo,
+      logger: silentLogger,
+      now: env.now,
+      notifier: env.push,
+    });
+
+    for (let i = 0; i < 65; i += 1) {
+      env.advance(10 * 60_000);
+      await tracker.tick();
+    }
+    await tracker.flushNotifications();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(tracker.notificationErrors).toBe(0);
+    expect(sent).toHaveLength(2);
+    const takeoff = decryptAes128Gcm(sent[0]?.body ?? new Uint8Array(), sub);
+    const landing = decryptAes128Gcm(sent[1]?.body ?? new Uint8Array(), sub);
+    expect(takeoff.web_push).toBe(8030);
+    expect(takeoff.notification.navigate).toBe(`${ORIGIN}/#/flights/${flight.id}`);
+    expect(takeoff.notification.body).toContain('Décollage confirmé');
+    expect(landing.web_push).toBe(8030);
+    expect(landing.notification.body).toContain('Atterri à JFK');
+  });
+
+  it('never fails or blocks a Tracker tick when the push notifier rejects', async () => {
+    const env = buildTestEnv();
+    const origin = env.airports.get('CDG');
+    const destination = env.airports.get('JFK');
+    if (!origin || !destination) throw new Error('missing airports');
+    const schedDep = NOW_MS + 30 * 60_000;
+    env.repo.insert({
+      flightNumber: 'AF1234',
+      airlineIata: 'AF',
+      airlineName: 'Air France',
+      flightDate: '2026-06-15',
+      origin,
+      destination,
+      divertedTo: null,
+      schedDep,
+      schedArr: schedDep + 8 * 3600_000,
+      actualDep: null,
+      actualArr: null,
+      delayMin: 0,
+      status: 'scheduled',
+      source: 'manual',
+      tripId: null,
+      arrivalDayOffset: undefined,
+    });
+
+    const { tracker } = createRuntime({
+      provider: 'fake',
+      db: env.db,
+      airports: env.airports,
+      repo: env.repo,
+      logger: silentLogger,
+      now: env.now,
+      notifier: {
+        notifyTransition: async () => {
+          throw new Error('push_boom');
+        },
+        notifyStatusChange: async () => {
+          throw new Error('push_boom');
+        },
+      },
+    });
+
+    env.advance(70 * 60_000);
+    await expect(tracker.tick()).resolves.toBeGreaterThan(0);
+    await tracker.flushNotifications();
+    expect(tracker.notificationErrors).toBe(1);
+    expect(env.repo.list()[0]?.status).toBe('active');
   });
 });

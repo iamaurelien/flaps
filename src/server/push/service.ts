@@ -26,7 +26,7 @@ export interface PushSubscriptionRecord extends PushSubscriptionInput {
 export type PushTransportRequest = { endpoint: string; headers: Record<string, string>; body: Uint8Array<ArrayBuffer> };
 export type PushTransport = (request: PushTransportRequest) => Promise<{ status: number }>;
 export type PushNotifyResult = {
-  status: 'sent' | 'duplicate' | 'no_subscriptions' | 'unconfigured';
+  status: 'sent' | 'failed' | 'duplicate' | 'no_subscriptions' | 'unconfigured';
   sent: number;
   revoked: number;
   failed: number;
@@ -174,12 +174,12 @@ export class PushService implements FlightTransitionNotifier {
         failed += 1;
         this.#logger?.warn('push_delivery_error', {
           subscriptionId: sub.id,
-          message: err instanceof Error ? err.message : 'unknown',
+          error: err instanceof Error ? err.name : 'unknown',
         });
       }
     }
 
     this.store.updateDeliveryCount(key, sent);
-    return { status: 'sent', sent, revoked, failed };
+    return { status: sent > 0 ? 'sent' : 'failed', sent, revoked, failed };
   }
 }

@@ -10,6 +10,7 @@ import { FakeLookup } from './lookup/fake.ts';
 import type { FlightLookup } from './lookup/types.ts';
 import { AdsbLolProvider } from './providers/adsblol.ts';
 import type { FlightProvider } from './providers/types.ts';
+import type { FlightTransitionNotifier } from './push/service.ts';
 import { Tracker } from './tracking/tracker.ts';
 import { NoaaWeather } from './weather/noaa.ts';
 import type { WeatherService } from './weather/types.ts';
@@ -28,6 +29,7 @@ export interface RuntimeOptions {
   repo: FlightRepo;
   logger: Logger;
   now?: () => number;
+  notifier?: FlightTransitionNotifier;
 }
 
 /**
@@ -36,6 +38,7 @@ export interface RuntimeOptions {
  */
 export function createRuntime(o: RuntimeOptions): Runtime {
   const now = o.now ?? Date.now;
+  const base = { repo: o.repo, logger: o.logger, now, ...(o.notifier ? { notifier: o.notifier } : {}) };
   if (o.provider === 'adsblol') {
     const provider = new AdsbLolProvider(o.db, { now });
     const lookup = new AdsbdbLookup(o.db, o.airports, { now });
@@ -47,16 +50,15 @@ export function createRuntime(o: RuntimeOptions): Runtime {
       provider,
       lookup,
       weather: new NoaaWeather(o.db, { now }),
-      tracker: new Tracker({ repo: o.repo, provider, callsignFor, logger: o.logger, now }),
+      tracker: new Tracker({ ...base, provider, callsignFor }),
     };
   }
   const provider = new FakeProvider();
   const lookup = new FakeLookup(provider, o.airports, now);
-  const callsignFor = async (flightNumber: string) => flightNumber;
   return {
     provider,
     lookup,
     weather: new FakeWeather(now),
-    tracker: new Tracker({ repo: o.repo, provider, callsignFor, logger: o.logger, now }),
+    tracker: new Tracker({ ...base, provider, callsignFor: async (fn) => fn }),
   };
 }
