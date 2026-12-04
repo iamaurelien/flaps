@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AirportRef, Flight } from './flights.ts';
+import { type LonLat, toUnitVec } from './geodesic.ts';
 import {
   cameraForFlightList,
   computeGlobeCamera,
@@ -8,6 +9,9 @@ import {
   GLOBE_MIN_ZOOM,
   GLOBE_OVERVIEW_MAX_ZOOM,
   globeScreenRadiusPx,
+  globeZoomForScreenRadius,
+  OVERVIEW_TARGET_DIAMETER_RATIO,
+  projectGlobeOffset,
 } from './globeCamera.ts';
 
 const VP_MOBILE = { width: 390, height: 844 };
@@ -227,5 +231,95 @@ describe('globeCamera', () => {
     expect(computeOverviewMaxZoom(VP_DESKTOP, 0)).toBeLessThanOrEqual(GLOBE_OVERVIEW_MAX_ZOOM);
     // Default camera (zoom 1.3, 28°N) on 390x844 has apparent sphere radius ~195 px (diameter ~390 px).
     expect(globeScreenRadiusPx(1.3, 28, 844)).toBeCloseTo(195, 0);
+  });
+
+  it('inverts globeScreenRadiusPx and projects the camera center at the origin', () => {
+    for (const lat of [0, 28, 60]) {
+      const zoom = globeZoomForScreenRadius(181, lat, 844);
+      expect(globeScreenRadiusPx(zoom, lat, 844)).toBeCloseTo(181, 3);
+    }
+    const c = toUnitVec([10, 40]);
+    const origin = projectGlobeOffset(c, c, 1.2, 40, 844);
+    expect(origin.x).toBeCloseTo(0, 6);
+    expect(origin.y).toBeCloseTo(0, 6);
+    expect(origin.visible).toBe(true);
+    const behind = projectGlobeOffset(c, toUnitVec([-170, -40]), 1.2, 40, 844);
+    expect(behind.visible).toBe(false);
+    // A point due north of the center is drawn above it, due east to its right.
+    expect(projectGlobeOffset(c, toUnitVec([10, 50]), 1.2, 40, 844).y).toBeLessThan(0);
+    expect(projectGlobeOffset(c, toUnitVec([20, 40]), 1.2, 40, 844).x).toBeGreaterThan(0);
+  });
+
+  it('fills ~93 % of the width on a wide transatlantic overview without cropping any visible endpoint', () => {
+    // Endpoints of the 12 fake flights: north-Atlantic routes plus Pacific and Asia legs behind the limb.
+    const airports: Record<string, LonLat> = {
+      CDG: [2.5541, 49.009],
+      JFK: [-73.7793, 40.6394],
+      FRA: [8.5584, 50.0267],
+      EWR: [-74.1705, 40.6894],
+      LIS: [-9.1359, 38.7813],
+      AKL: [174.7863, -37.012],
+      HNL: [-157.9257, 21.3184],
+      ZRH: [8.5481, 47.4581],
+      SFO: [-122.3748, 37.6198],
+      LHR: [-0.4599, 51.4707],
+      LAX: [-118.408, 33.9425],
+      MAD: [-3.5722, 40.4934],
+      BOS: [-71.0079, 42.362],
+      SIN: [103.994, 1.3502],
+      PER: [115.967, -31.9403],
+    };
+    const points = Object.values(airports);
+    const before = computeGlobeCamera(points, VP_MOBILE, PAD);
+    const target = computeGlobeCamera(points, VP_MOBILE, PAD, undefined, { overview: true });
+    const ratio = (t: { zoom: number; center: LonLat }) =>
+      (2 * globeScreenRadiusPx(t.zoom, t.center[1], VP_MOBILE.height)) / VP_MOBILE.width;
+    expect(ratio(before)).toBeLessThan(0.8);
+    expect(ratio(target)).toBeGreaterThanOrEqual(0.9);
+    expect(ratio(target)).toBeLessThanOrEqual(OVERVIEW_TARGET_DIAMETER_RATIO + 1e-6);
+
+    const centerVec = toUnitVec(target.center);
+    for (const [iata, pt] of Object.entries(airports)) {
+      const p = projectGlobeOffset(centerVec, toUnitVec(pt), target.zoom, target.center[1], VP_MOBILE.height);
+      if (!p.visible) continue;
+      expect(Math.abs(p.x), `${iata} x`).toBeLessThanOrEqual((VP_MOBILE.width - PAD.left - PAD.right) / 2);
+      expect(Math.abs(p.y), `${iata} y`).toBeLessThanOrEqual((VP_MOBILE.height - PAD.top - PAD.bottom) / 2);
+    }
+    // Every north-Atlantic airport (including the US west coast) stays on the visible face, off the limb.
+    for (const iata of ['CDG', 'JFK', 'FRA', 'EWR', 'LIS', 'ZRH', 'SFO', 'LHR', 'LAX', 'MAD', 'BOS']) {
+      const pt = airports[iata] as LonLat;
+      const p = projectGlobeOffset(centerVec, toUnitVec(pt), target.zoom, target.center[1], VP_MOBILE.height);
+      expect(p.visible, iata).toBe(true);
+      expect(p.radial, iata).toBeLessThanOrEqual(p.silhouette * 0.92 + 1e-6);
+    }
+    // Camera stays south of the CDG-JFK great-circle apex (~51°N) so arcs keep bowing.
+    expect(target.center[1]).toBeLessThan(51);
+  });
+
+  it('keeps single-flight and Europe-only overviews at their capped framing and the empty list on the default camera', () => {
+    const cdg = ap('CDG', 49.01, 2.55);
+    const jfk = ap('JFK', 40.64, -73.78);
+    const lys = ap('LYS', 45.73, 5.09);
+    const single = cameraForFlightList({ upcoming: [flight('AF1', cdg, jfk)], past: [] }, VP_MOBILE, PAD);
+    const short = cameraForFlightList({ upcoming: [flight('AF2', cdg, lys)], past: [] }, VP_MOBILE, PAD);
+    expect(short.target.zoom).toBeCloseTo(short.maxZoom, 5);
+    // One transatlantic flight is framed as before: midpoint-centered, fully visible, in the padded frame.
+    const centerVec = toUnitVec(single.target.center);
+    for (const a of [cdg, jfk]) {
+      const p = projectGlobeOffset(
+        centerVec,
+        toUnitVec([a.lon, a.lat]),
+        single.target.zoom,
+        single.target.center[1],
+        844,
+      );
+      expect(p.visible).toBe(true);
+      expect(Math.abs(p.x)).toBeLessThanOrEqual((VP_MOBILE.width - PAD.left - PAD.right) / 2);
+    }
+    expect(single.target).toEqual(computeGlobeCamera(single.points, VP_MOBILE, PAD, undefined, { overview: true }));
+    expect(cameraForFlightList({ upcoming: [], past: [] }, VP_MOBILE, PAD).target).toEqual({
+      center: [10, 28],
+      zoom: 1.3,
+    });
   });
 });
