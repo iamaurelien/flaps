@@ -117,7 +117,7 @@ async function main(): Promise<void> {
     await waitForExpr(page, `getComputedStyle(document.querySelector('.pp-cover')).visibility === 'hidden'`);
     assert.ok(await page.locator('.pp-page').isVisible(), 'page intérieure visible');
     assert.equal(await page.locator('.pp-page').getAttribute('inert'), null);
-    assert.equal(await page.evaluate<string>('document.activeElement?.id ?? ""'), 'pp-doc-title', 'focus sur le titre');
+    await waitForExpr(page, `document.activeElement?.id === 'pp-doc-title'`);
     assert.equal(await page.evaluate<string>(`localStorage.getItem('flaps:passport-open')`), '1');
     await page.waitForSelector('.pp-stats');
 
@@ -287,10 +287,12 @@ async function main(): Promise<void> {
     await page.locator('.pp-btn--ghost').click();
     await waitForExpr(page, `getComputedStyle(document.querySelector('.pp-cover')).visibility === 'visible'`);
     assert.equal(await page.locator('.pp-page').isVisible(), false);
+    // Strict : le focus est posé dans le même passage que le DOM (effet de mise en page). Dès que la couverture est
+    // visible, le focus est donc déjà sur elle, sans image intermédiaire où il serait sur <body>.
     assert.equal(
       await page.evaluate<boolean>(`document.activeElement === document.querySelector('.pp-cover-front')`),
       true,
-      'focus rendu à la couverture',
+      'focus rendu à la couverture dès qu’elle réapparaît',
     );
     assert.equal(await page.evaluate<boolean>(`localStorage.getItem('flaps:passport-open') === null`), true);
     await page.waitForTimeout(700);
@@ -298,7 +300,7 @@ async function main(): Promise<void> {
     // ── 13. Clavier : Entrée ouvre, Espace rouvre après fermeture ───────────
     await page.keyboard.press('Enter');
     await waitForExpr(page, `getComputedStyle(document.querySelector('.pp-cover')).visibility === 'hidden'`);
-    assert.equal(await page.evaluate<string>('document.activeElement?.id ?? ""'), 'pp-doc-title');
+    await waitForExpr(page, `document.activeElement?.id === 'pp-doc-title'`);
     await page.keyboard.press('Tab'); // tout le contenu du document est atteignable : le premier arrêt est dans la page
     assert.equal(
       await page.evaluate<boolean>(`document.querySelector('.pp-page').contains(document.activeElement)`),

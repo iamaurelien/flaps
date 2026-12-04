@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { FlightList } from '../../shared/flights.ts';
 import { formatRegionName } from '../../shared/i18n/index.ts';
 import { computePassportStats } from '../../shared/passport.ts';
@@ -76,7 +76,9 @@ export function PassportScreen({ me }: { me: MeResponse | null }) {
   }, [load]);
 
   // Le focus suit l'ouverture (titre du document) et la fermeture (couverture), jamais au premier rendu.
-  useEffect(() => {
+  // En effet de mise en page : le focus bouge dans le même passage que le DOM, sans image intermédiaire où
+  // le bouton « Refermer » (devenu inerte) l'aurait perdu au profit de <body>.
+  useLayoutEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
       return;
