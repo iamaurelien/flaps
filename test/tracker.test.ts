@@ -304,6 +304,35 @@ describe('scheduler behaviour', () => {
     expect(done?.delayMinutes).toBeGreaterThanOrEqual(5);
   });
 
+  it('keeps two requests for a flight >= 120 s apart across restarts (crash loop)', async () => {
+    for (const lifetime of [60_000, 130_000]) {
+      const env = buildTestEnv();
+      addFlight(env, 'AF1234', 'CDG', 'JFK', 10, 480);
+      const trap = trapFetch(fakeWorld(env), env.now);
+      let tracker: Tracker | null = null;
+      for (let t = 0; t < 2 * HOUR; t += TICK) {
+        // A new process (empty memory) every `lifetime` ms, as with `restart: unless-stopped`.
+        if (tracker === null || t % lifetime < TICK) {
+          tracker = createRuntime({
+            provider: 'adsblol',
+            db: env.db,
+            airports: env.airports,
+            repo: env.repo,
+            logger: silentLogger,
+            now: env.now,
+          }).tracker;
+        }
+        env.advance(TICK);
+        await tracker.tick();
+      }
+      const times = trap.calls.filter((c) => c.url.includes('adsb.lol')).map((c) => c.at);
+      const gaps = times.slice(1).map((at, i) => at - (times[i] ?? 0));
+      if (lifetime < 120_000) expect(times).toEqual([]);
+      else expect(times.length).toBeGreaterThan(10);
+      for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(120_000);
+    }
+  });
+
   it('closes out an active flight at the end of its window without any request', async () => {
     const env = buildTestEnv();
     const af = addFlight(env, 'AF1234', 'CDG', 'JFK', -700, 480, 'active');
@@ -347,6 +376,7 @@ describe('scheduler behaviour', () => {
       },
     } as unknown as FakeProvider;
     const quota = new Tracker({ repo: env.repo, provider: boom, callsignFor: async (n) => n, logger, now: env.now });
+    env.advance(2 * MIN);
     await expect(quota.tick()).resolves.toBe(0);
     expect(warnings).toEqual(['tracking_poll_failed', 'tracking_quota_exhausted']);
   });

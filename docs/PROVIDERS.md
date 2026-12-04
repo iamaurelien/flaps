@@ -22,6 +22,8 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   the scheduled departure to 120 min after the (delayed) scheduled arrival, never after a landing. Interval per
   flight: 240 s in the air, 300 s on the ground (floor 120 s), doubled after each failure up to 30 min. When the
   quota is spent the tracker waits for the next UTC day and the app keeps showing the schedule-based estimate.
+  Per-flight timers and failure counters live in memory only: after a restart the tracker sends nothing for
+  120 s, so two requests for the same flight are never closer than 120 s, but the backoff restarts from zero.
   The last position is kept in SQLite (`flight_live`). Attribution: adsb.lol, ODbL (credit in Settings).
 
 ## Browser allowlist
@@ -35,10 +37,6 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   headers; the Service Worker bypasses cross-origin tile requests and never stores them in Cache Storage.
   Chromium may send NEL (Network Error Logging / `Report-To`) failure reports to the CDN (Cloudflare)
   outside CSP control; Safari does not implement NEL.
-
-## Planned (J4, not yet allowed)
-
-- aviationweather.gov (J4, NOAA) — METAR/TAF via the server proxy
 
 ## Planned (J4b, not yet allowed)
 

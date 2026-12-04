@@ -2,6 +2,7 @@ import type { Flight } from '../../shared/flights.ts';
 import { haversineKm } from '../../shared/geo.ts';
 import {
   estimateDelayMinutes,
+  MIN_AIRBORNE_INTERVAL_MS,
   nextPollDelayMs,
   nextUtcMidnight,
   type TrackingPhase,
@@ -46,11 +47,18 @@ const ms = (iso: string): number => Date.parse(iso);
 export class Tracker {
   readonly #deps: TrackerDeps;
   readonly #state = new Map<string, FlightState>();
+  /**
+   * Per-flight timers live in memory only. After a restart no request is sent for the first 120 s, so two
+   * requests for the same flight are never closer than the floor, whatever the restart rate. The backoff
+   * counters do restart from zero.
+   */
+  readonly #notBefore: number;
   #busy = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: TrackerDeps) {
     this.#deps = deps;
+    this.#notBefore = deps.now() + MIN_AIRBORNE_INTERVAL_MS;
   }
 
   /** One scheduling pass. Returns the number of provider requests attempted. */
@@ -108,7 +116,7 @@ export class Tracker {
 
     const state = this.#state.get(flight.id) ?? { nextAt: 0, failures: 0, misses: 0, callsign: null };
     this.#state.set(flight.id, state);
-    if (nowMs < state.nextAt) return 0;
+    if (nowMs < state.nextAt || nowMs < this.#notBefore) return 0;
     const phase: TrackingPhase = flight.status === 'active' ? 'airborne' : 'ground';
     const dest = flight.divertedTo ?? flight.destination;
 
