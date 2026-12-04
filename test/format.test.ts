@@ -7,6 +7,7 @@ import {
   formatDelay,
   formatDistanceKm,
   formatDurationMs,
+  formatIssueDate,
   formatLocalDateHeading,
   formatObservedUtc,
   formatSpeedKt,
@@ -119,5 +120,19 @@ describe('sheet formatters', () => {
         'es',
       ),
     ).toEqual({ label: 'Retraso +25 min', tone: 'delayed' });
+  });
+});
+
+describe('formatIssueDate', () => {
+  it('formate le jour local AAAA-MM-JJ en majuscules, selon la langue', () => {
+    expect(formatIssueDate('2026-03-10', 'fr')).toBe('10 MARS 2026');
+    expect(formatIssueDate('2026-03-10', 'es')).toMatch(/^10 MAR\.? 2026$/);
+  });
+  it('ne décale pas le jour (1er janvier reste 1er janvier, aucun passage par un fuseau)', () => {
+    expect(formatIssueDate('2026-01-01', 'fr')).toMatch(/^01 JANV\.? 2026$/);
+    expect(formatIssueDate('2025-12-31', 'fr')).toMatch(/^31 DÉC\.? 2025$/);
+  });
+  it('renvoie la chaîne telle quelle si elle n’est pas une date', () => {
+    expect(formatIssueDate('n/a', 'fr')).toBe('n/a');
   });
 });

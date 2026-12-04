@@ -147,6 +147,7 @@ describe('computePassportStats', () => {
       countries: [],
       airlines: [],
       years: [],
+      flownYears: [],
     });
   });
 });

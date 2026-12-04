@@ -9,6 +9,11 @@ const dateHeadingFmts: Record<Locale, Intl.DateTimeFormat> = {
   es: new Intl.DateTimeFormat(BCP47_BY_LOCALE.es, { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' }),
 };
 
+const issueDateFmts: Record<Locale, Intl.DateTimeFormat> = {
+  fr: new Intl.DateTimeFormat(BCP47_BY_LOCALE.fr, { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+  es: new Intl.DateTimeFormat(BCP47_BY_LOCALE.es, { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+};
+
 const numberFmts: Record<Locale, Intl.NumberFormat> = {
   fr: new Intl.NumberFormat(BCP47_BY_LOCALE.fr),
   es: new Intl.NumberFormat(BCP47_BY_LOCALE.es),
@@ -23,6 +28,13 @@ export function formatLocalDateHeading(isoDate: string, locale: Locale = getActi
   const ms = Date.parse(`${isoDate}T12:00:00Z`);
   if (Number.isNaN(ms)) return isoDate;
   return dateHeadingFmts[locale].format(ms);
+}
+
+/** Date d'émission du passeport (jour local AAAA-MM-JJ du premier vol), en majuscules comme sur un document (« 10 MARS 2026 »). */
+export function formatIssueDate(isoDate: string, locale: Locale = getActiveLocale()): string {
+  const ms = Date.parse(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(ms)) return isoDate;
+  return issueDateFmts[locale].format(ms).toLocaleUpperCase(BCP47_BY_LOCALE[locale]);
 }
 
 export function formatFlightTime(isoUtc: string, tz: string): string {

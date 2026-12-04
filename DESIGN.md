@@ -37,3 +37,10 @@ Thème par défaut via `prefers-color-scheme`, surcharge `data-theme` sur `<html
 
 ## 5. Interdits
 Dégradés violet/bleu, bleu/vert Tailwind par défaut, ombres colorées, glassmorphism, émojis comme icônes, cartes identiques sans hiérarchie, texte marketing creux, haptique en V1.
+
+## 6. Passeport (moment « delight » n°2)
+- **Palette fixe `--pp-*`** (`src/web/styles/passport.css`), identique en thème clair et sombre : papier `#0D1620`, encre `#EDF1F5` / `#B4BFCC` / `#93A2B4` (≥ 4,5:1), or `#D9B866`, turquoise `#34C0D2`, violet `#9A8CF0` (guilloche seulement, jamais en aplat ni en dégradé).
+- **Couverture** : cuir sombre, liseré or, emblème globe + avion en SVG. Rotation `rotateY` ~640 ms (`cubic-bezier(0.32, 0.72, 0, 1)`), `transform`/`opacity` seulement ; `prefers-reduced-motion` : fondu 120 ms.
+- **Page** : décor généré (`src/shared/passportDecor.ts`), police B612 Mono pour le numéro, la date et la MRZ ; stats en IBM Plex Sans 700 (chiffres) et 400 (unités).
+- **Carte** : continents `--pp-land` + liseré `--pp-coast` (≥ 3:1 sur la mer), arcs en dégradé turquoise avec halo, étiquettes IATA sans chevauchement.
+

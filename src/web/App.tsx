@@ -17,7 +17,7 @@ import { AuthScreen } from './screens/AuthScreen.tsx';
 import { BoardingPassScreen } from './screens/BoardingPassScreen.tsx';
 import { type AddedFlightNotice, FlightsScreen } from './screens/FlightsScreen.tsx';
 import { GlobeScreen } from './screens/GlobeScreen.tsx';
-import { PassportScreen } from './screens/PassportScreen.tsx';
+import { PassportRoute } from './screens/PassportRoute.tsx';
 import { SettingsScreen } from './screens/SettingsScreen.tsx';
 import { getStoredTheme, setThemePreference, type ThemePreference } from './theme.ts';
 
@@ -200,7 +200,7 @@ export function App() {
         {route === 'flights-new' && <AddFlightScreen prefill={prefill} onFlightAdded={handleFlightAdded} />}
         {route === 'flights-bcbp' && <BoardingPassScreen onParsed={handleBoardingPassParsed} />}
         {route === 'globe' && <GlobeScreen />}
-        {route === 'passport' && <PassportScreen />}
+        {route === 'passport' && <PassportRoute me={me} />}
         {route === 'settings' && (
           <SettingsScreen me={me} theme={theme} busy={busy} onThemeChange={handleThemeChange} onLogout={handleLogout} />
         )}
