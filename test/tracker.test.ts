@@ -351,24 +351,33 @@ describe('scheduler behaviour', () => {
     expect(warnings).toEqual(['tracking_poll_failed', 'tracking_quota_exhausted']);
   });
 
-  it('logs no flight number, route or callsign', async () => {
-    const env = buildTestEnv();
-    addFlight(env, 'AF1234', 'CDG', 'JFK', 10, 480);
-    const lines: string[] = [];
-    const log = (m: string, f?: Record<string, unknown>) => void lines.push(JSON.stringify({ m, ...f }));
-    const logger = { debug: log, info: log, warn: log, error: log };
-    trapFetch(async () => json({}, 500), env.now);
-    const rt = createRuntime({
-      provider: 'adsblol',
-      db: env.db,
-      airports: env.airports,
-      repo: env.repo,
-      logger,
-      now: env.now,
-    });
-    await run(env, rt.tracker, 2 * HOUR);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.join('\n')).not.toMatch(/AF1234|AFR1234|CDG|JFK/);
+  it('logs no flight number, route or callsign, whatever the upstream answers', async () => {
+    const answers = [
+      () => json({}, 500),
+      () => new Response('AFR1234: upstream maintenance CDG JFK', { status: 200 }),
+      () => new Response('AFR1234 {"ac": [', { status: 200 }),
+      () => json({ ac: 'AFR1234' }),
+    ];
+    for (const answer of answers) {
+      const env = buildTestEnv();
+      addFlight(env, 'AF1234', 'CDG', 'JFK', 10, 480);
+      const lines: string[] = [];
+      const log = (m: string, f?: Record<string, unknown>) => void lines.push(JSON.stringify({ m, ...f }));
+      const logger = { debug: log, info: log, warn: log, error: log };
+      vi.unstubAllGlobals();
+      trapFetch(fakeWorld(env, { adsbLol: () => answer() }), env.now);
+      const rt = createRuntime({
+        provider: 'adsblol',
+        db: env.db,
+        airports: env.airports,
+        repo: env.repo,
+        logger,
+        now: env.now,
+      });
+      await run(env, rt.tracker, 2 * HOUR);
+      expect(lines.some((l) => l.includes('tracking_poll_failed'))).toBe(true);
+      expect(lines.join('\n')).not.toMatch(/AF1234|AFR1234|CDG|JFK|upstream|maintenance/);
+    }
   });
 });
 

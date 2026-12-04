@@ -1,3 +1,12 @@
+/** A fixed error: the message of `JSON.parse` quotes the start of the body, which must never reach the logs. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new Error('unreadable_payload');
+  }
+}
+
 /** Reads a JSON body without ever buffering more than `maxBytes` (declared length first, then while streaming). */
 export async function readBoundedJson(res: Response, maxBytes: number): Promise<unknown> {
   const declared = Number(res.headers.get('content-length'));
@@ -8,7 +17,7 @@ export async function readBoundedJson(res: Response, maxBytes: number): Promise<
   if (!res.body) {
     const text = await res.text();
     if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('response_too_large');
-    return JSON.parse(text) as unknown;
+    return parseJson(text);
   }
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -33,5 +42,5 @@ export async function readBoundedJson(res: Response, maxBytes: number): Promise<
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return JSON.parse(new TextDecoder().decode(merged)) as unknown;
+  return parseJson(new TextDecoder().decode(merged));
 }
