@@ -1,4 +1,5 @@
 import { type Context, Hono } from 'hono';
+import type { Locale } from '../../shared/i18n/index.ts';
 import type { PushStatusResponse } from '../../shared/push.ts';
 import { isUuid } from '../../shared/validate.ts';
 import type { AppEnv } from '../http/middleware.ts';
@@ -34,12 +35,16 @@ export function pushRoutes({ push }: { push?: PushService }): Hono<AppEnv> {
     const keys = typeof body.keys === 'object' && body.keys !== null ? (body.keys as Record<string, unknown>) : null;
     const p256dh = typeof keys?.p256dh === 'string' ? keys.p256dh.trim() : '';
     const auth = typeof keys?.auth === 'string' ? keys.auth.trim() : '';
+    const rawLocale = body.locale;
+    const locale: Locale | undefined =
+      rawLocale === undefined ? undefined : rawLocale === 'fr' || rawLocale === 'es' ? rawLocale : undefined;
     const fields: Record<string, string> = {};
     if (!isAllowedPushEndpoint(endpoint)) fields.endpoint = 'invalid';
     if (!isValidP256PublicKey(p256dh)) fields.p256dh = 'invalid';
     if (!isValidAuthSecret(auth)) fields.auth = 'invalid';
+    if (rawLocale !== undefined && locale === undefined) fields.locale = 'invalid';
     if (Object.keys(fields).length > 0) return c.json({ error: 'invalid_input', fields }, 400);
-    const rec = push.store.upsertSubscription({ endpoint, p256dh, auth });
+    const rec = push.store.upsertSubscription({ endpoint, p256dh, auth, ...(locale ? { locale } : {}) });
     return c.json({ id: rec.id, createdAt: rec.createdAt }, 201);
   });
 

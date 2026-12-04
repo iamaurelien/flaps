@@ -2,8 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import type { LocalePreference, Messages } from '../../shared/i18n/index.ts';
 import type { MeResponse } from '../../shared/types.ts';
 import { SplitFlap } from '../components/SplitFlap.tsx';
-import { useLocale } from '../locale.ts';
-import { type BrowserPushState, disablePush, enablePush, loadPushState } from '../push.ts';
+import { getActiveLocale, useLocale } from '../locale.ts';
+import { type BrowserPushState, disablePush, enablePush, loadPushState, syncPushLocale } from '../push.ts';
 import type { ThemePreference } from '../theme.ts';
 
 declare const __APP_VERSION__: string;
@@ -182,7 +182,10 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
                 value={opt.value}
                 checked={preference === opt.value}
                 class="sr-only"
-                onChange={() => setPreference(opt.value)}
+                onChange={() => {
+                  setPreference(opt.value);
+                  void syncPushLocale(getActiveLocale());
+                }}
               />
               <span>{opt.label}</span>
             </label>

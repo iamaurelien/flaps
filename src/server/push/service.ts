@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import type { Locale } from '../../shared/i18n/index.ts';
 import {
   buildIdempotencyKey,
   buildPushPayload,
@@ -16,9 +17,11 @@ export interface PushSubscriptionInput {
   endpoint: string;
   p256dh: string;
   auth: string;
+  locale?: Locale;
 }
 export interface PushSubscriptionRecord extends PushSubscriptionInput {
   id: string;
+  locale: Locale;
   createdAt: number;
   lastUsedAt: number | null;
   revokedAt: number | null;
@@ -37,9 +40,9 @@ export interface FlightTransitionNotifier {
 }
 
 const SUB_COLS =
-  'id, endpoint, p256dh, auth, created_at AS createdAt, last_used_at AS lastUsedAt, revoked_at AS revokedAt';
+  'id, endpoint, p256dh, auth, locale, created_at AS createdAt, last_used_at AS lastUsedAt, revoked_at AS revokedAt';
 const INSERT_SUB =
-  'INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, created_at, last_used_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL, NULL)';
+  'INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, locale, created_at, last_used_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)';
 const INSERT_DEL =
   'INSERT OR IGNORE INTO push_deliveries (idempotency_key, flight_id, transition, flight_date, sent_at, delivered_count) VALUES (?, ?, ?, ?, ?, 0)';
 const ENC = new TextEncoder();
@@ -59,14 +62,15 @@ export class PushStore {
       | PushSubscriptionRecord
       | undefined;
     if (row) {
+      const locale: Locale = input.locale ?? row.locale;
       this.#db
-        .prepare('UPDATE push_subscriptions SET p256dh = ?, auth = ?, revoked_at = NULL WHERE id = ?')
-        .run(input.p256dh, input.auth, row.id);
-      return { ...row, p256dh: input.p256dh, auth: input.auth, revokedAt: null };
+        .prepare('UPDATE push_subscriptions SET p256dh = ?, auth = ?, locale = ?, revoked_at = NULL WHERE id = ?')
+        .run(input.p256dh, input.auth, locale, row.id);
+      return { ...row, p256dh: input.p256dh, auth: input.auth, locale, revokedAt: null };
     }
-    const [id, createdAt] = [randomUUID(), this.#now()];
-    this.#db.prepare(INSERT_SUB).run(id, input.endpoint, input.p256dh, input.auth, createdAt);
-    return { id, ...input, createdAt, lastUsedAt: null, revokedAt: null };
+    const [id, createdAt, locale] = [randomUUID(), this.#now(), input.locale ?? ('fr' as const)];
+    this.#db.prepare(INSERT_SUB).run(id, input.endpoint, input.p256dh, input.auth, locale, createdAt);
+    return { id, ...input, locale, createdAt, lastUsedAt: null, revokedAt: null };
   }
 
   listActive = (): PushSubscriptionRecord[] =>
@@ -142,7 +146,15 @@ export class PushService implements FlightTransitionNotifier {
     const key = buildIdempotencyKey(flight.id, transition, flight.flightDate);
     if (!this.store.claimDelivery(key, flight.id, transition, flight.flightDate)) return empty('duplicate');
 
-    const plaintext = ENC.encode(JSON.stringify(buildPushPayload(flight, transition, this.#origin)));
+    const plaintexts = new Map<Locale, Uint8Array>();
+    const plaintextFor = (locale: Locale): Uint8Array => {
+      let buf = plaintexts.get(locale);
+      if (!buf) {
+        buf = ENC.encode(JSON.stringify(buildPushPayload(flight, transition, this.#origin, locale)));
+        plaintexts.set(locale, buf);
+      }
+      return buf;
+    };
     const nowMs = this.#now();
     let [sent, revoked, failed] = [0, 0, 0];
 
@@ -157,7 +169,7 @@ export class PushService implements FlightTransitionNotifier {
             TTL: '3600',
             Urgency: 'high',
           },
-          body: encryptPushPayload(plaintext, sub.p256dh, sub.auth),
+          body: encryptPushPayload(plaintextFor(sub.locale), sub.p256dh, sub.auth),
         });
         if (status >= 200 && status < 300) {
           sent += 1;
