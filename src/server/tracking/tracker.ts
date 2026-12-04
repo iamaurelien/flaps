@@ -155,7 +155,12 @@ export class Tracker {
         state.misses >= ABSENT_POLLS_BEFORE_LANDED &&
         nowMs >= expectedArrival - LANDING_LEAD_MS
       ) {
-        this.#land(flight, flight.live ? ms(flight.live.observedAt) : nowMs, false);
+        // The last sighting dates the landing only when it was close to the expected arrival; after a coverage
+        // gap it would pull the arrival back by the whole gap (and the delay far below zero).
+        const lastSeen = flight.live ? ms(flight.live.observedAt) : Number.NaN;
+        const closeToArrival = expectedArrival - lastSeen <= LANDING_LEAD_MS;
+        if (closeToArrival) this.#land(flight, lastSeen, false);
+        else this.#land(flight, expectedArrival, true);
       }
       return;
     }

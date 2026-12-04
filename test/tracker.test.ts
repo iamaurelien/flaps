@@ -194,9 +194,17 @@ describe('24 h simulation on a fake clock (adsb.lol)', () => {
     });
     await run(env, rt.tracker, 4 * HOUR);
     expect(trap.calls).toEqual([]);
-    await run(env, rt.tracker, 2 * HOUR + 15 * MIN);
+    const af = env.repo.list()[0];
+    // The fake aircraft leaves 25 min late and lands 25 min late: 6 h + 8 h + 25 min after the start.
+    for (let t = 0; t < 12 * HOUR && env.repo.get(af?.id ?? '')?.status !== 'landed'; t += TICK)
+      await run(env, rt.tracker, TICK);
+    expect(env.repo.get(af?.id ?? '')?.status).toBe('landed');
     expect(trap.calls.length).toBeGreaterThan(0);
     expect(trap.calls.every((c) => c.at >= NOW_MS + 5 * HOUR)).toBe(true);
+    // The window stays open for two more hours: still not a single request.
+    const afterLanding = trap.calls.length;
+    await run(env, rt.tracker, 3 * HOUR);
+    expect(trap.calls).toHaveLength(afterLanding);
   });
 });
 
@@ -250,11 +258,11 @@ describe('scheduler behaviour', () => {
     expect(trap.violations).toEqual([]);
   });
 
-  it('declares a flight landed after repeated absences near its arrival, and keeps the last live position before', async () => {
+  const vanishing = () => {
     const env = buildTestEnv();
-    const af = addFlight(env, 'AF1234', 'CDG', 'JFK', 10, 480);
-    let vanished = false;
-    trapFetch(fakeWorld(env, { adsbLol: () => (vanished ? json({ ac: [] }) : undefined) }), env.now);
+    const af = addFlight(env, 'AF1234', 'CDG', 'JFK', 10, 480); // fake aircraft: lands 25 min late, at +515 min
+    const state = { vanished: false };
+    trapFetch(fakeWorld(env, { adsbLol: () => (state.vanished ? json({ ac: [] }) : undefined) }), env.now);
     const rt = createRuntime({
       provider: 'adsblol',
       db: env.db,
@@ -263,18 +271,37 @@ describe('scheduler behaviour', () => {
       logger: silentLogger,
       now: env.now,
     });
+    return { env, af, state, rt };
+  };
 
+  it('keeps the estimate after a mid-flight coverage gap, then lands the flight at its expected arrival', async () => {
+    const { env, af, state, rt } = vanishing();
     await run(env, rt.tracker, 3 * HOUR);
-    expect(env.repo.get(af.id)).toMatchObject({ status: 'active' });
+    expect(env.repo.get(af.id)).toMatchObject({ status: 'active', delayMinutes: 25 });
     expect(env.repo.get(af.id)?.live).not.toBeNull();
-    vanished = true;
+    state.vanished = true;
     // Mid-flight absence (coverage gap): still active, live kept for the estimate to take over.
     await run(env, rt.tracker, 2 * HOUR);
     expect(env.repo.get(af.id)).toMatchObject({ status: 'active' });
-    // Near the expected arrival the same absence means the aircraft landed outside coverage.
+    // Near the expected arrival the same absence means the aircraft landed outside coverage. The last sighting
+    // is hours old: it must not date the landing (it gave an arrival 5 h early and a delay of -310 min).
     await run(env, rt.tracker, 4 * HOUR);
-    expect(env.repo.get(af.id)).toMatchObject({ status: 'landed', live: null });
-    expect(env.repo.get(af.id)?.actualArrival).not.toBeNull();
+    expect(env.repo.get(af.id)).toMatchObject({ status: 'landed', live: null, delayMinutes: 25 });
+    expect(env.repo.get(af.id)?.actualArrival).toBe(new Date(Date.parse(af.scheduledArrival) + 25 * MIN).toISOString());
+  });
+
+  it('dates the landing of a flight that vanishes near its arrival from its last sighting', async () => {
+    const { env, af, state, rt } = vanishing();
+    await run(env, rt.tracker, 505 * MIN); // expected arrival is at +515 min
+    state.vanished = true;
+    const lastSeen = Date.parse(env.repo.get(af.id)?.live?.observedAt ?? '');
+    expect(NOW_MS + 515 * MIN - lastSeen).toBeLessThanOrEqual(20 * MIN);
+    await run(env, rt.tracker, 2 * HOUR);
+    const done = env.repo.get(af.id);
+    expect(done).toMatchObject({ status: 'landed', live: null });
+    expect(done?.actualArrival).toBe(new Date(lastSeen).toISOString());
+    expect(done?.delayMinutes).toBe(Math.round((lastSeen - Date.parse(af.scheduledArrival)) / MIN));
+    expect(done?.delayMinutes).toBeGreaterThanOrEqual(5);
   });
 
   it('closes out an active flight at the end of its window without any request', async () => {
