@@ -1410,6 +1410,8 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border-top: 1px solid var(--border);
+}
+
 /* Passeport (J7) : compteurs, carte annuelle SVG et listes de tampons */
 .passport-stats {
   display: grid;
@@ -1427,6 +1429,11 @@
   min-width: 0;
 }
 .stat-value,
+.year-nav-year {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  font-weight: 700;
+}
 .stat-value {
   overflow-wrap: anywhere;
 }
@@ -1449,11 +1456,6 @@
   min-width: 44px;
   padding: 0 var(--space-3);
   font-family: var(--font-mono);
-}
-.year-nav-year {
-  font-size: var(--text-lg);
-  line-height: var(--lh-lg);
-  font-weight: 700;
 }
 .passport-map {
   display: block;
