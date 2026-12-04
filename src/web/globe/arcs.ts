@@ -11,6 +11,16 @@ export const ARCS_HIT_LAYER = 'arcs-hit';
 type GeoData = Parameters<GeoJSONSource['setData']>[0];
 const EMPTY_FC: ArcFeatureCollection = { type: 'FeatureCollection', features: [] };
 
+/**
+ * Arc rendering layers (one GeoJSON source, three surface-draped line layers).
+ *
+ * Note on 3D arc elevation: MapLibre GL JS 6.20 `line` layers do not support a native
+ * altitude/z-offset property (unlike Mapbox GL JS `line-z-offset`). Replacing the line layers
+ * with a raw WebGL `CustomLayerInterface` would break `feature-state` selection,
+ * `queryRenderedFeatures` hit-testing, WebKit `gl.LINE_WIDTH = 1` limits, and visually detach
+ * surface-anchored aircraft markers from their arc near the limb. Arcs therefore stay draped on
+ * the sphere surface with high-density geodesic sampling (64–256 points, <= 60 km segments).
+ */
 export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void {
   if (!map.getSource(ARCS_SOURCE_ID)) {
     map.addSource(ARCS_SOURCE_ID, {

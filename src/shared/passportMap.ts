@@ -64,7 +64,12 @@ export function buildYearMap(flights: readonly Flight[], year: number): YearMap 
     const end = flightEndPoint(flight);
     if (!isLocatable(flight.origin) || !isLocatable(end)) continue;
     totalKm += flightRouteKm(flight);
-    const geometry = greatCircle([flight.origin.lon, flight.origin.lat], [end.lon, end.lat]);
+    // 360×180 equirectangular map (~1 px/°): 16–128 pts stays sub-pixel smooth while keeping 2 000 flights well under 1 s.
+    const geometry = greatCircle([flight.origin.lon, flight.origin.lat], [end.lon, end.lat], {
+      minPoints: 16,
+      maxPoints: 128,
+      targetSegmentKm: 120,
+    });
     const segments =
       geometry.type === 'LineString'
         ? [geometry.coordinates.map(([lon, lat]) => projectPoint(lon, lat))]

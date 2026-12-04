@@ -11,6 +11,25 @@ type Vec3 = readonly [number, number, number];
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
 
+/** Adaptive geodesic sampling bounds (smooth spherical curvature without hurting 200-arc perf). */
+export const ARC_MIN_POINTS = 64;
+export const ARC_MAX_POINTS = 256;
+export const ARC_TARGET_SEGMENT_KM = 60;
+
+export interface GreatCircleOptions {
+  minPoints?: number;
+  maxPoints?: number;
+  targetSegmentKm?: number;
+}
+
+/** Number of spherical segments for a great-circle arc of length `distKm` (yields `steps + 1` points). */
+export function greatCircleSteps(distKm: number, options?: GreatCircleOptions): number {
+  const minSteps = Math.max(1, (options?.minPoints ?? ARC_MIN_POINTS) - 1);
+  const maxSteps = Math.max(minSteps, (options?.maxPoints ?? ARC_MAX_POINTS) - 1);
+  const targetKm = Math.max(1, options?.targetSegmentKm ?? ARC_TARGET_SEGMENT_KM);
+  return Math.max(minSteps, Math.min(maxSteps, Math.ceil(distKm / targetKm)));
+}
+
 export function toUnitVec([lon, lat]: LonLat): Vec3 {
   const phi = lat * RAD;
   const lam = lon * RAD;
@@ -60,7 +79,7 @@ function antimeridianLat(p0: Vec3, p1: Vec3): number {
  * Great-circle arc from `a` to `b` via unit-vector slerp.
  * Splits across the ±180° antimeridian into a RFC 7946 §3.1.9 MultiLineString.
  */
-export function greatCircle(a: LonLat, b: LonLat): ArcGeometry {
+export function greatCircle(a: LonLat, b: LonLat, options?: GreatCircleOptions): ArcGeometry {
   const u = toUnitVec(a);
   const v = toUnitVec(b);
   const sinD = norm(cross(u, v));
@@ -78,7 +97,7 @@ export function greatCircle(a: LonLat, b: LonLat): ArcGeometry {
   }
 
   const distKm = d * EARTH_RADIUS_KM;
-  const steps = Math.max(8, Math.min(128, Math.ceil(distKm / 100)));
+  const steps = greatCircleSteps(distKm, options);
 
   // Orthonormal basis (u, w) of the great-circle plane: p(angle) = cos(angle) u + sin(angle) w.
   let w: Vec3;
@@ -91,7 +110,7 @@ export function greatCircle(a: LonLat, b: LonLat): ArcGeometry {
     w = normalize([v[0] - cosD * u[0], v[1] - cosD * u[1], v[2] - cosD * u[2]]);
   }
 
-  // One pass, one sin/cos pair: the angle is advanced by a rotation recurrence (drift ~1e-14 over 128 steps).
+  // One pass, one sin/cos pair: the angle is advanced by a rotation recurrence (drift ~3e-14 over 255 steps).
   const stepAngle = d / steps;
   const cs = Math.cos(stepAngle);
   const sn = Math.sin(stepAngle);
