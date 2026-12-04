@@ -34,6 +34,7 @@ const flight = (o: Partial<Flight>): Flight => ({
   source: 'manual',
   distanceKm: 0,
   arrivalDayOffset: 0,
+  live: null,
   ...o,
 });
 
