@@ -44,7 +44,7 @@ export const fr = {
   flights: {
     title: 'Vols',
     flapTitle: 'VOLS',
-    flapCountLabel: (n: number) => (n > 1 ? `${n} vols à venir` : `${n} vol à venir`),
+    flapCountLabel: (n: number) => (n > 1 ? `${n} vols au carnet` : `${n} vol au carnet`),
     addAction: 'Ajouter',
     addFlightCta: 'Ajouter un vol',
     nextFlightHeading: 'Prochain vol',

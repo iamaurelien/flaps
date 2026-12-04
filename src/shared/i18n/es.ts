@@ -46,7 +46,7 @@ export const es: Messages = {
   flights: {
     title: 'Vuelos',
     flapTitle: 'VUELOS',
-    flapCountLabel: (n: number) => (n === 1 ? '1 vuelo próximo' : `${n} vuelos próximos`),
+    flapCountLabel: (n: number) => (n === 1 ? '1 vuelo en el pasaporte' : `${n} vuelos en el pasaporte`),
     addAction: 'Añadir',
     addFlightCta: 'Añadir un vuelo',
     nextFlightHeading: 'Próximo vuelo',
