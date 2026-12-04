@@ -92,6 +92,7 @@ export class NoaaWeather implements WeatherService {
   readonly #quota: RequestQuota;
   readonly #dailyLimit: number;
   readonly #timeoutMs: number;
+  readonly #inflight = new Map<string, Promise<Record<string, WeatherObs | null>>>();
 
   constructor(db: DatabaseSync, options: NoaaOptions = {}) {
     this.#db = db;
@@ -114,22 +115,44 @@ export class NoaaWeather implements WeatherService {
       .run(this.#key(icao), status, obs ? JSON.stringify(obs) : null, now, now + ttlMs);
   }
 
+  /** Fresh cache entry: an observation, `null` for a cached "no report" / failure, `undefined` for a miss. */
+  #read(icao: string): WeatherObs | null | undefined {
+    const row = this.#db
+      .prepare('SELECT status, body, expires_at FROM lookup_cache WHERE key = ?')
+      .get(this.#key(icao)) as { status: number; body: string | null; expires_at: number } | undefined;
+    if (!row || row.expires_at <= this.#now()) return undefined;
+    if (row.status !== 200) return null;
+    try {
+      const obs = JSON.parse(row.body ?? '') as WeatherObs | null;
+      return typeof obs?.icao === 'string' ? obs : undefined;
+    } catch {
+      return undefined; // corrupted row: fetched again and overwritten
+    }
+  }
+
   async get(icaos: readonly string[]): Promise<Record<string, WeatherObs | null>> {
     const ids = [...new Set(icaos.filter((i) => ICAO_RE.test(i)))].slice(0, MAX_STATIONS);
     const out: Record<string, WeatherObs | null> = {};
     const missing: string[] = [];
     for (const id of ids) {
-      const row = this.#db
-        .prepare('SELECT status, body, expires_at FROM lookup_cache WHERE key = ?')
-        .get(this.#key(id)) as { status: number; body: string | null; expires_at: number } | undefined;
-      if (row && row.expires_at > this.#now())
-        out[id] = row.status === 200 && row.body ? (JSON.parse(row.body) as WeatherObs) : null;
-      else missing.push(id);
+      const cached = this.#read(id);
+      if (cached === undefined) missing.push(id);
+      else out[id] = cached;
     }
     if (missing.length === 0) return out;
-    for (const id of missing) out[id] = null;
-    if (!this.#quota.consume(SOURCE, this.#dailyLimit)) return out;
+    // Simultaneous calls for the same airports share one request (and one unit of quota).
+    const key = [...missing].sort().join(',');
+    let batch = this.#inflight.get(key);
+    if (!batch) {
+      batch = this.#fetch(missing).finally(() => this.#inflight.delete(key));
+      this.#inflight.set(key, batch);
+    }
+    return { ...out, ...(await batch) };
+  }
 
+  async #fetch(missing: string[]): Promise<Record<string, WeatherObs | null>> {
+    const out: Record<string, WeatherObs | null> = Object.fromEntries(missing.map((id) => [id, null]));
+    if (!this.#quota.consume(SOURCE, this.#dailyLimit)) return out;
     try {
       const res = await safeFetch(`${BASE_URL}${missing.join(',')}&format=json&hours=3`, {
         headers: { Accept: 'application/json', 'User-Agent': `Flaps/${APP_VERSION} (self-hosted)` },

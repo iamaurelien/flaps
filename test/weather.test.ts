@@ -59,6 +59,12 @@ describe('parseMetars', () => {
     });
   });
 
+  it('reads a variable wind from a missing or null direction, and survives a stray string', () => {
+    for (const wdir of [undefined, null, 'VRB']) {
+      expect(parseMetars([{ ...LFPG, wdir }]).get('LFPG')).toMatchObject({ windDirDeg: null, windKt: 3 });
+    }
+  });
+
   it('maps phenomena by severity and ignores unusable entries', () => {
     const wx = (wxString: string) => parseMetars([{ ...LFPG, wxString }]).get('LFPG')?.phenomenon;
     expect(wx('+TSRA')).toBe('thunderstorm');
@@ -152,6 +158,48 @@ describe('NoaaWeather', () => {
     await noaa.get(['KJFK']);
     await noaa.get(['KJFK']);
     expect(trap.calls).toHaveLength(1);
+  });
+
+  it('shares one request and one unit of quota between simultaneous calls for the same airports', async () => {
+    const { noaa, now, db } = setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const trap = trapFetch(async () => {
+      await gate;
+      return json([KJFK, LFPG]);
+    }, now);
+    const calls = [noaa.get(['KJFK', 'LFPG']), noaa.get(['LFPG', 'KJFK']), noaa.get(['KJFK', 'LFPG'])];
+    release();
+    const results = await Promise.all(calls);
+    expect(trap.calls).toHaveLength(1);
+    for (const r of results) expect(r.KJFK?.tempC).toBe(18.3);
+    expect(db.prepare("SELECT count FROM request_quota WHERE source = 'noaa'").get()).toEqual({ count: 1 });
+    // The batch is forgotten once settled: a later miss fetches again.
+    trapFetch(() => json([KJFK]), now);
+    expect((await noaa.get(['KBOS'])).KBOS).toBeNull();
+  });
+
+  it('treats a corrupted cache row as a miss instead of throwing', async () => {
+    const { noaa, now, db } = setup();
+    const trap = trapFetch(() => json([KJFK]), now);
+    const put = db.prepare(
+      'INSERT INTO lookup_cache (key, status, body, fetched_at, expires_at) VALUES (?, 200, ?, 0, ?)',
+    );
+    put.run('noaa:metar:KJFK', '{"icao": "KJF', NOW_MS + 600_000);
+    expect((await noaa.get(['KJFK'])).KJFK?.tempC).toBe(18.3);
+    expect(trap.calls).toHaveLength(1);
+    // Valid JSON of the wrong shape, and a 200 row without body, are misses too.
+    for (const body of ['"nope"', 'null', null]) {
+      db.prepare('UPDATE lookup_cache SET body = ?, expires_at = ? WHERE key = ?').run(
+        body,
+        NOW_MS + 600_000,
+        'noaa:metar:KJFK',
+      );
+      expect((await noaa.get(['KJFK'])).KJFK?.icao).toBe('KJFK');
+    }
+    expect(trap.calls).toHaveLength(4);
   });
 
   it('treats 204 as no report, and filters invalid codes without a request', async () => {
