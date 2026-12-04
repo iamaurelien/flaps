@@ -23,8 +23,15 @@ const OUT_DIR = resolve('docs/screenshots/j2');
 const J3_OUT_DIR = resolve('docs/screenshots/j3');
 const NOW_MS = Date.parse('2026-06-15T12:00:00.000Z');
 const THEMES = ['dark', 'light'] as const;
-const MOCK_TILEJSON =
-  '{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/20260101/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":6}';
+const USE_MOCK_TILES = process.env.FLAPS_SHOTS_MOCK_TILES === '1';
+
+async function waitForBasemapTiles(page: import('playwright').Page): Promise<void> {
+  await waitForExpr(
+    page,
+    `(() => { const m = document.querySelector('.globe-canvas')?.__flapsGlobe?.map; return Boolean(m && m.getSource('omt') && m.areTilesLoaded() && m.isStyleLoaded()); })()`,
+    20_000,
+  );
+}
 
 async function startShotServer() {
   const dataDir = mkdtempSync(join(tmpdir(), 'flaps-shots-'));
@@ -149,6 +156,7 @@ const SHOTS: readonly ShotCase[] = [
       await page.goto(`${baseUrl}/#/globe`, { waitUntil: 'networkidle' });
       await page.waitForSelector('[data-globe-status="ready"]', { timeout: 15_000 });
       await page.waitForSelector('canvas.maplibregl-canvas');
+      await waitForBasemapTiles(page);
       await page.waitForTimeout(400);
     },
   },
@@ -165,6 +173,7 @@ const SHOTS: readonly ShotCase[] = [
         `document.querySelector('.globe-canvas')?.__flapsGlobe?.getArcsData().features.length === 11`,
       );
       await page.waitForSelector('canvas.maplibregl-canvas');
+      await waitForBasemapTiles(page);
       await page.waitForTimeout(500);
     },
   },
@@ -201,6 +210,7 @@ async function openActiveFlightSheet(page: import('playwright').Page, baseUrl: s
     `document.querySelector('.globe-canvas')?.__flapsGlobe?.getArcsData().features.length === 11 && document.querySelectorAll('.globe-plane').length === 1`,
   );
   await page.evaluate(`document.querySelector('.globe-canvas').__flapsGlobe.flyToFlight('AF1234')`);
+  await waitForBasemapTiles(page);
   await page.waitForTimeout(500);
   await page.locator('.globe-plane').click();
   await page.waitForSelector('.globe-stage[data-sheet="peek"]');
@@ -241,15 +251,19 @@ async function main(): Promise<void> {
         serviceWorkers: 'block',
       });
       await context.addCookies([{ name: sessionCookieName(false), value: server.cookieValue, url: server.url }]);
-      await context.route('https://tiles.openfreemap.org/**', (route) => {
-        const isJson = route.request().url() === 'https://tiles.openfreemap.org/planet';
-        return route.fulfill({
-          status: 200,
-          contentType: isJson ? 'application/json' : 'application/x-protobuf',
-          headers: { 'access-control-allow-origin': '*' },
-          body: isJson ? MOCK_TILEJSON : Buffer.alloc(0),
+      if (USE_MOCK_TILES) {
+        const mockTileJson =
+          '{"tilejson":"3.0.0","tiles":["https://tiles.openfreemap.org/planet/20260101/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":6}';
+        await context.route('https://tiles.openfreemap.org/**', (route) => {
+          const isJson = route.request().url() === 'https://tiles.openfreemap.org/planet';
+          return route.fulfill({
+            status: 200,
+            contentType: isJson ? 'application/json' : 'application/x-protobuf',
+            headers: { 'access-control-allow-origin': '*' },
+            body: isJson ? mockTileJson : Buffer.alloc(0),
+          });
         });
-      });
+      }
       const externalRequests: string[] = [];
 
       for (const shot of SHOTS) {

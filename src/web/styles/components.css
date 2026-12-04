@@ -1029,10 +1029,13 @@ button.flight-row-main {
 }
 .globe-shading {
   z-index: 1;
-  background:
-    radial-gradient(circle closest-side at 34% 28%, var(--globe-sphere-glint) 0%, transparent 56%),
-    radial-gradient(circle closest-side at 44% 42%, transparent 0%, transparent 66%, var(--globe-limb-shadow) 100%),
-    radial-gradient(circle closest-side at 50% 50%, transparent 95%, var(--globe-rim-highlight) 99.5%, transparent 100%);
+  mix-blend-mode: multiply;
+  background: radial-gradient(
+    circle closest-side at 44% 42%,
+    transparent 0%,
+    transparent 74%,
+    var(--globe-limb-shadow) 100%
+  );
 }
 .globe-stage .maplibregl-marker {
   z-index: 2;

@@ -10,6 +10,7 @@ import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSele
 import { createGlobeAtmosphere } from './atmosphere.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
 import { applyFitPlan, flyToFlightOnGlobe, planFitFlights } from './camera.ts';
+import { createElevatedArcsController, createElevatedArcsMeshBuilder, ELEVATED_ARCS_LAYER_ID } from './elevatedArcs.ts';
 import { createPlaneController } from './plane.ts';
 import { applyGlobePalette, buildBasemapLayers, buildGlobeStyle, readGlobePalette } from './style.ts';
 
@@ -21,6 +22,11 @@ export interface GlobeCallbacks {
   onContextLost?: (lost: boolean) => void;
   onNeedsRecreate?: () => void;
   onSelectFlight?: (flight: Flight | null) => void;
+}
+
+export interface GlobeMountOptions {
+  /** Render 3D elevated geodesic ribbons above the sphere surface (default true; disableable). */
+  elevatedArcs?: boolean;
 }
 
 export interface GlobeController {
@@ -43,7 +49,12 @@ function measure(name: string, start: number): void {
   performance.measure(name, { start, end: performance.now() });
 }
 
-export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): GlobeController {
+export function mountGlobe(
+  container: HTMLElement,
+  callbacks: GlobeCallbacks,
+  options: GlobeMountOptions = {},
+): GlobeController {
+  const useElevatedArcs = options.elevatedArcs ?? true;
   if (!workerReady) {
     setWorkerUrl(workerUrl);
     workerReady = true;
@@ -87,12 +98,20 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   const labels = createAirportLabels(map);
   const planes = createPlaneController(map, (id) => selectFlight(id));
   const atmosphere = createGlobeAtmosphere(map, container);
+  const elevatedArcs = useElevatedArcs ? createElevatedArcsController(readGlobePalette()) : null;
+
+  const ensureElevatedLayer = () => {
+    if (elevatedArcs && !map.getLayer(ELEVATED_ARCS_LAYER_ID)) {
+      map.addLayer(elevatedArcs.layer);
+    }
+  };
 
   const selectFlight = (nextId: string | null): void => {
     if (destroyed) return;
     const t0 = performance.now();
     const validId = nextId && flightById.has(nextId) ? nextId : null;
     setSelectedArc(map, selectedId, validId);
+    elevatedArcs?.setSelectedId(validId);
     selectedId = validId;
     const flight = validId ? (flightById.get(validId) ?? null) : null;
     labels.setSelectedFlight(flight);
@@ -116,8 +135,9 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     const sources = listArcSources(list);
     flightById = new Map(sources.map(({ flight }) => [flight.id, flight]));
     const palette = readGlobePalette();
-    ensureArcsLayers(map, palette);
+    ensureArcsLayers(map, palette, useElevatedArcs);
     ensureAirportsLayer(map, palette);
+    ensureElevatedLayer();
     if (selectedId && !flightById.has(selectedId)) selectFlight(null);
     planes.setFlights(list);
 
@@ -127,8 +147,20 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
       if (performance.now() - sliceStart > SLICE_MS && !(await next())) return;
     }
     lastArcsData = { type: 'FeatureCollection', features };
+    if (!(await next())) return;
     setArcsData(map, lastArcsData);
     setAirportsData(map, buildAirportsFeatureCollection(list));
+    if (elevatedArcs) {
+      if (!(await next())) return;
+      const builder = createElevatedArcsMeshBuilder(lastArcsData);
+      if (performance.now() - sliceStart > SLICE_MS && !(await next())) return;
+      for (let i = 0; i < builder.count; i++) {
+        builder.appendArc(i);
+        if (performance.now() - sliceStart > SLICE_MS && !(await next())) return;
+      }
+      if (!(await next())) return;
+      elevatedArcs.setMesh(builder.finish());
+    }
     if (!refitDue) return endSlice();
     if (!(await next())) return;
     const plan = planFitFlights(map, list);
@@ -179,8 +211,9 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     if (destroyed) return;
     loaded = true;
     const palette = readGlobePalette();
-    ensureArcsLayers(map, palette);
+    ensureArcsLayers(map, palette, useElevatedArcs);
     ensureAirportsLayer(map, palette);
+    ensureElevatedLayer();
     if (pendingFlights) {
       void applyFlights(pendingFlights);
       pendingFlights = null;
@@ -205,6 +238,7 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     if (destroyed || !loaded) return;
     const palette = readGlobePalette();
     applyGlobePalette(map, palette, basemapAttached ? palette.land : palette.ocean);
+    elevatedArcs?.setPalette(palette);
   };
   const themeObserver = new MutationObserver(syncPalette);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

@@ -72,9 +72,7 @@
   --globe-space-edge: #06090d;
   --globe-atmosphere: rgb(52 192 210 / 0.3);
   --globe-atmosphere-outer: rgb(32 118 148 / 0.1);
-  --globe-rim-highlight: rgb(112 218 232 / 0.14);
-  --globe-limb-shadow: rgb(4 9 15 / 0.36);
-  --globe-sphere-glint: rgb(255 255 255 / 0.045);
+  --globe-limb-shadow: rgb(6 12 20 / 0.34);
   --globe-arc-upcoming: var(--accent);
   --globe-arc-past: var(--text-muted);
   --globe-arc-active: var(--accent);
@@ -110,9 +108,7 @@
     --globe-space-edge: #f4f3ee;
     --globe-atmosphere: rgb(11 107 121 / 0.18);
     --globe-atmosphere-outer: rgb(11 107 121 / 0.05);
-    --globe-rim-highlight: rgb(255 255 255 / 0.22);
-    --globe-limb-shadow: rgb(24 44 56 / 0.14);
-    --globe-sphere-glint: rgb(255 255 255 / 0.12);
+    --globe-limb-shadow: rgb(26 48 62 / 0.16);
     --globe-arc-upcoming: var(--accent);
     --globe-arc-past: var(--text-muted);
     --globe-arc-active: var(--accent);
@@ -148,9 +144,7 @@
   --globe-space-edge: #f4f3ee;
   --globe-atmosphere: rgb(11 107 121 / 0.18);
   --globe-atmosphere-outer: rgb(11 107 121 / 0.05);
-  --globe-rim-highlight: rgb(255 255 255 / 0.22);
-  --globe-limb-shadow: rgb(24 44 56 / 0.14);
-  --globe-sphere-glint: rgb(255 255 255 / 0.12);
+  --globe-limb-shadow: rgb(26 48 62 / 0.16);
   --globe-arc-upcoming: var(--accent);
   --globe-arc-past: var(--text-muted);
   --globe-arc-active: var(--accent);

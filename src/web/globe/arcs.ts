@@ -12,16 +12,14 @@ type GeoData = Parameters<GeoJSONSource['setData']>[0];
 const EMPTY_FC: ArcFeatureCollection = { type: 'FeatureCollection', features: [] };
 
 /**
- * Arc rendering layers (one GeoJSON source, three surface-draped line layers).
+ * Surface arc layers (one GeoJSON source, three line layers).
  *
- * Note on 3D arc elevation: MapLibre GL JS 6.20 `line` layers do not support a native
- * altitude/z-offset property (unlike Mapbox GL JS `line-z-offset`). Replacing the line layers
- * with a raw WebGL `CustomLayerInterface` would break `feature-state` selection,
- * `queryRenderedFeatures` hit-testing, WebKit `gl.LINE_WIDTH = 1` limits, and visually detach
- * surface-anchored aircraft markers from their arc near the limb. Arcs therefore stay draped on
- * the sphere surface with high-density geodesic sampling (64–256 points, <= 60 km segments).
+ * When 3D elevated arcs (`flight-arcs-3d`, see `elevatedArcs.ts`) are active, `arcs-past` and
+ * `arcs-upcoming` stay on the sphere surface as subtle ground-track shadows while keeping
+ * `feature-state` selection, `setPaintProperty` theming, and `arcs-hit` click hit-testing intact.
+ * Setting `elevated = false` restores full surface opacity with zero custom WebGL layer.
  */
-export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void {
+export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette, elevated = true): void {
   if (!map.getSource(ARCS_SOURCE_ID)) {
     map.addSource(ARCS_SOURCE_ID, {
       type: 'geojson',
@@ -42,7 +40,9 @@ export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void 
       paint: {
         'line-color': arcPastColorExpr(palette) as never,
         'line-width': ['case', ['boolean', ['feature-state', 'selected'], false], 2.5, 1.5],
-        'line-opacity': ['case', ['boolean', ['feature-state', 'selected'], false], 1, 0.6],
+        'line-opacity': elevated
+          ? ['case', ['boolean', ['feature-state', 'selected'], false], 0.35, 0.16]
+          : ['case', ['boolean', ['feature-state', 'selected'], false], 1, 0.6],
       },
     });
   }
@@ -63,7 +63,7 @@ export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void 
           2.5,
           2,
         ],
-        'line-opacity': 1,
+        'line-opacity': elevated ? ['case', ['boolean', ['feature-state', 'selected'], false], 0.4, 0.24] : 1,
       },
     });
   }

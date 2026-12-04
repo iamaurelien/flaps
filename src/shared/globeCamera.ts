@@ -140,8 +140,19 @@ export function computeGlobeCamera(
     center = fallback ?? points[points.length - 1]!;
     centerVec = toUnitVec(center);
   } else {
-    centerVec = [mean[0] / meanNorm, mean[1] / meanNorm, mean[2] / meanNorm];
-    center = fromUnitVec(centerVec);
+    const rawCenter = fromUnitVec([mean[0] / meanNorm, mean[1] / meanNorm, mean[2] / meanNorm]);
+    // A 3D chord centroid pulls latitude sharply poleward when longitudes cancel across an ocean
+    // (e.g. 40–50°N airports averaging to 62°N), which flattens or inverts transatlantic arcs.
+    // Anchor latitude on the points' mean latitude and ease slightly equatorward for wide east-west
+    // spans so great-circle arcs bow visibly toward the pole instead of passing through camera nadir.
+    let latSum = 0;
+    for (const pt of points) latSum += pt[1];
+    const meanLat = latSum / n;
+    const polePull = Math.abs(rawCenter[1]) - Math.abs(meanLat);
+    const equatorShift = polePull > 2 ? Math.min(8, polePull * 0.6) : 0;
+    const adjustedLat = meanLat - Math.sign(meanLat) * equatorShift;
+    center = [rawCenter[0], Math.max(-80, Math.min(80, adjustedLat))];
+    centerVec = toUnitVec(center);
   }
 
   const maxZoom = options?.overview ? computeOverviewMaxZoom(viewport, center[1]) : GLOBE_MAX_ZOOM;

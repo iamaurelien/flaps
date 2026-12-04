@@ -194,6 +194,32 @@ describe('globeCamera', () => {
     expect(target.zoom).toBeLessThanOrEqual(maxZoom);
   });
 
+  it('keeps camera latitude below the polar apex on wide east-west flights so geodesic arcs bow visibly', () => {
+    const cdgJfk = computeGlobeCamera(
+      [
+        [2.55, 49.01],
+        [-73.78, 40.64],
+      ],
+      VP_MOBILE,
+      PAD,
+    );
+    // Great-circle apex is ~51.3°N; camera stays clearly south of it (~41°N) so the arch bows north.
+    expect(cdgJfk.center[1]).toBeLessThan(45);
+    expect(cdgJfk.center[1]).toBeGreaterThan(35);
+
+    const madHnd = computeGlobeCamera(
+      [
+        [-3.57, 40.47],
+        [139.78, 35.55],
+      ],
+      VP_MOBILE,
+      PAD,
+    );
+    // Great-circle apex is ~65.5°N; camera stays around 30°N instead of shooting into the Arctic.
+    expect(madHnd.center[1]).toBeLessThan(38);
+    expect(madHnd.center[1]).toBeGreaterThan(22);
+  });
+
   it('computes overview cap (~2.2 mobile / ~2.8 desktop at equator) and MapLibre perspective screen radius', () => {
     expect(computeOverviewMaxZoom(VP_MOBILE, 0)).toBeGreaterThan(2.1);
     expect(computeOverviewMaxZoom(VP_MOBILE, 0)).toBeLessThanOrEqual(2.25);
