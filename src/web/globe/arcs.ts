@@ -11,7 +11,15 @@ export const ARCS_HIT_LAYER = 'arcs-hit';
 type GeoData = Parameters<GeoJSONSource['setData']>[0];
 const EMPTY_FC: ArcFeatureCollection = { type: 'FeatureCollection', features: [] };
 
-export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void {
+/**
+ * Surface arc layers (one GeoJSON source, three line layers).
+ *
+ * When 3D elevated arcs (`flight-arcs-3d`, see `elevatedArcs.ts`) are active, `arcs-past` and
+ * `arcs-upcoming` stay on the sphere surface as subtle ground-track shadows while keeping
+ * `feature-state` selection, `setPaintProperty` theming, and `arcs-hit` click hit-testing intact.
+ * Setting `elevated = false` restores full surface opacity with zero custom WebGL layer.
+ */
+export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette, elevated = true): void {
   if (!map.getSource(ARCS_SOURCE_ID)) {
     map.addSource(ARCS_SOURCE_ID, {
       type: 'geojson',
@@ -32,7 +40,9 @@ export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void 
       paint: {
         'line-color': arcPastColorExpr(palette) as never,
         'line-width': ['case', ['boolean', ['feature-state', 'selected'], false], 2.5, 1.5],
-        'line-opacity': ['case', ['boolean', ['feature-state', 'selected'], false], 1, 0.6],
+        'line-opacity': elevated
+          ? ['case', ['boolean', ['feature-state', 'selected'], false], 0.35, 0.16]
+          : ['case', ['boolean', ['feature-state', 'selected'], false], 1, 0.6],
       },
     });
   }
@@ -53,7 +63,7 @@ export function ensureArcsLayers(map: MapLibreMap, palette: GlobePalette): void 
           2.5,
           2,
         ],
-        'line-opacity': 1,
+        'line-opacity': elevated ? ['case', ['boolean', ['feature-state', 'selected'], false], 0.4, 0.24] : 1,
       },
     });
   }

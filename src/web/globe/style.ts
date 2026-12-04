@@ -5,6 +5,7 @@ export interface GlobePalette {
   ocean: string;
   ice: string;
   boundary: string;
+  atmosphere: string;
   arcUpcoming: string;
   arcPast: string;
   arcActive: string;
@@ -19,6 +20,7 @@ export function readGlobePalette(root: Element = document.documentElement): Glob
     ocean: pick('--globe-ocean', '#172b3a'),
     ice: pick('--globe-ice', '#697a8c'),
     boundary: pick('--globe-boundary', '#7e90a3'),
+    atmosphere: pick('--globe-atmosphere', 'rgb(52 192 210 / 0.3)'),
     arcUpcoming: pick('--globe-arc-upcoming', '#34c0d2'),
     arcPast: pick('--globe-arc-past', '#8592a3'),
     arcActive: pick('--globe-arc-active', '#34c0d2'),

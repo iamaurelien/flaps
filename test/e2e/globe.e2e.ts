@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
+import { ARC_MIN_POINTS } from '../../src/shared/geodesic.ts';
+import { computeOverviewMaxZoom, GLOBE_OVERVIEW_MAX_ZOOM } from '../../src/shared/globeCamera.ts';
 import { startTestServer } from './flights.e2e.ts';
 import { waitForExpr } from './poll.ts';
 
@@ -163,13 +165,23 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     assert.ok(credit?.includes('OpenMapTiles') && credit?.includes('OpenStreetMap'));
     assert.equal(await page.locator('a[href*="evil.example"]').count(), 0);
 
-    // Inspect MapLibre layers, 11 arcs, camera bounds, selection via feature-state, and theme repaint
+    // Inspect MapLibre layers, 11 arcs, elevated 3D layer, camera bounds, overview zoom cap, arc curvature, selection, and theme repaint
     const mapCheck = await page.evaluate<{
       arcLayers: string[];
+      hasElevatedLayer: boolean;
+      elevatedVertices: number;
       arcCount: number;
       hasCancelled: boolean;
       divertedDest: string | null;
       outsideCount: number;
+      zoom: number;
+      centerLat: number;
+      haloOpacity: number;
+      shadingOpacity: number;
+      haloPointerEvents: string;
+      shadingPointerEvents: string;
+      longArcPoints: number;
+      longArcMidDeviationPx: number;
       selectedState: boolean;
       labelCountAfterSelect: number;
       labelCountAfterClear: number;
@@ -179,6 +191,8 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       const map = h.map;
       const layers = map.getStyle().layers.map(l => l.id);
       const arcLayers = layers.filter(id => id.startsWith('arcs-'));
+      const hasElevatedLayer = Boolean(map.getLayer('flight-arcs-3d'));
+      const elevatedVertices = h.getElevatedVertexCount();
       const data = h.getArcsData();
       const features = data.features || [];
       const pad = { top: 80, right: 24, bottom: 96, left: 24 };
@@ -196,6 +210,23 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
           }
         }
       }
+      const longArc = features.find(f => f.properties.flightNumber === 'AF1234' && f.geometry.type === 'LineString');
+      const longCoords = longArc ? longArc.geometry.coordinates : [];
+      let longArcMidDeviationPx = 0;
+      if (longCoords.length >= 3) {
+        const p0 = map.project(longCoords[0]);
+        const p1 = map.project(longCoords[longCoords.length - 1]);
+        const pm = map.project(longCoords[Math.floor(longCoords.length / 2)]);
+        const chord = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (chord > 0) {
+          longArcMidDeviationPx =
+            Math.abs((p1.y - p0.y) * pm.x - (p1.x - p0.x) * pm.y + p1.x * p0.y - p1.y * p0.x) / chord;
+        }
+      }
+      const haloEl = document.querySelector('.globe-halo');
+      const shadingEl = document.querySelector('.globe-shading');
+      const haloStyle = haloEl ? getComputedStyle(haloEl) : null;
+      const shadingStyle = shadingEl ? getComputedStyle(shadingEl) : null;
       const firstId = features[0].id;
       h.selectFlight(firstId);
       const selectedState = Boolean(map.getFeatureState({ source: 'arcs', id: firstId })?.selected);
@@ -208,10 +239,20 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
         document.documentElement.dataset.theme = 'dark';
         resolve({
           arcLayers,
+          hasElevatedLayer,
+          elevatedVertices,
           arcCount: features.length,
           hasCancelled: features.some(f => f.properties.flightNumber === 'AF6204'),
           divertedDest: features.find(f => f.properties.flightNumber === 'IB6251')?.properties.destination ?? null,
           outsideCount,
+          zoom: map.getZoom(),
+          centerLat: map.getCenter().lat,
+          haloOpacity: Number(haloStyle?.opacity ?? 0),
+          shadingOpacity: Number(shadingStyle?.opacity ?? 0),
+          haloPointerEvents: haloStyle?.pointerEvents ?? '',
+          shadingPointerEvents: shadingStyle?.pointerEvents ?? '',
+          longArcPoints: longCoords.length,
+          longArcMidDeviationPx,
           selectedState,
           labelCountAfterSelect,
           labelCountAfterClear,
@@ -221,10 +262,28 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     })()`);
 
     assert.deepEqual(mapCheck.arcLayers.sort(), ['arcs-hit', 'arcs-past', 'arcs-upcoming'], 'exact 3 arc layers');
+    assert.equal(mapCheck.hasElevatedLayer, true, 'custom 3D layer flight-arcs-3d mounted');
+    assert.ok(mapCheck.elevatedVertices > 0, `flight-arcs-3d populated (${mapCheck.elevatedVertices} vertices)`);
     assert.equal(mapCheck.arcCount, 11, '12 fake flights -> 11 arcs (cancelled excluded)');
     assert.equal(mapCheck.hasCancelled, false, 'cancelled AF6204 excluded');
     assert.equal(mapCheck.divertedDest, 'BOS', 'diverted IB6251 ends at BOS');
     assert.equal(mapCheck.outsideCount, 0, 'all projected endpoints fall inside padded frame');
+    const overviewCap = computeOverviewMaxZoom({ width: 390, height: 844 }, mapCheck.centerLat);
+    assert.ok(
+      mapCheck.zoom <= overviewCap + 1e-4 && mapCheck.zoom <= GLOBE_OVERVIEW_MAX_ZOOM,
+      `overview zoom ${mapCheck.zoom} must stay <= cap ${overviewCap}`,
+    );
+    assert.ok(mapCheck.haloOpacity > 0.5 && mapCheck.shadingOpacity > 0.5, 'atmosphere & sphere shading visible');
+    assert.equal(mapCheck.haloPointerEvents, 'none', 'halo does not steal pointer events');
+    assert.equal(mapCheck.shadingPointerEvents, 'none', 'shading does not steal pointer events');
+    assert.ok(
+      mapCheck.longArcPoints >= ARC_MIN_POINTS,
+      `AF1234 arc points ${mapCheck.longArcPoints} >= ${ARC_MIN_POINTS}`,
+    );
+    assert.ok(
+      mapCheck.longArcMidDeviationPx >= 3,
+      `AF1234 projected midpoint bends ${mapCheck.longArcMidDeviationPx.toFixed(2)}px off straight chord (>= 3px)`,
+    );
     assert.equal(mapCheck.selectedState, true, 'selection uses feature-state');
     assert.equal(mapCheck.labelCountAfterSelect, 2, '2 DOM IATA labels for selected flight');
     assert.equal(mapCheck.labelCountAfterClear, 0, '0 DOM IATA labels when deselected');
@@ -232,6 +291,56 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       mapCheck.lightColor.includes('#0b6b79'),
       `theme updated arc paint via setPaintProperty: ${mapCheck.lightColor}`,
     );
+
+    // Click on the visible elevated 3D ribbon (LX38 ZRH->SFO over Greenland) selects LX38 rather than deselecting.
+    const lxProbe = await page.evaluate<{
+      id: string;
+      ribbonPt: { x: number; y: number } | null;
+      groundPt: { x: number; y: number } | null;
+    }>(`(() => {
+      const h = document.querySelector('.globe-canvas').__flapsGlobe;
+      const f = h.getArcsData().features.find(x => x.properties.flightNumber === 'LX38');
+      if (!f) return { id: '', ribbonPt: null, groundPt: null };
+      const coords = f.geometry.coordinates;
+      const mid = coords[Math.floor(coords.length / 2)];
+      const gp = h.map.project(mid);
+      return { id: f.id, ribbonPt: h.projectElevatedArcPoint(f.id, 0.5), groundPt: { x: gp.x, y: gp.y } };
+    })()`);
+    assert.ok(lxProbe.id && lxProbe.ribbonPt && lxProbe.groundPt, 'LX38 elevated midpoint projected');
+    const ribbonLiftPx = Math.hypot(lxProbe.ribbonPt.x - lxProbe.groundPt.x, lxProbe.ribbonPt.y - lxProbe.groundPt.y);
+    assert.ok(ribbonLiftPx >= 4, `LX38 ribbon visibly elevated above ground track (${ribbonLiftPx.toFixed(1)}px)`);
+    await page.mouse.click(canvasBox.x + lxProbe.ribbonPt.x, canvasBox.y + lxProbe.ribbonPt.y);
+    await page.waitForSelector('#flight-sheet-title', { timeout: 5_000 });
+    assert.ok(
+      (await page.locator('#flight-sheet-title').textContent())?.includes('LX38'),
+      'clicking elevated 3D ribbon selects LX38',
+    );
+    await page.getByRole('button', { name: 'Fermer' }).click();
+    await page.waitForSelector('#flight-sheet-title', { state: 'detached' });
+
+    // Regression: WebGL context loss + restore (300 ms) must restore custom layer `flight-arcs-3d` with its mesh.
+    const lost = await page.evaluate<boolean>(`(() => {
+      const canvas = document.querySelector('canvas.maplibregl-canvas');
+      const gl = canvas?.getContext('webgl2') || canvas?.getContext('webgl');
+      const ext = gl?.getExtension('WEBGL_lose_context');
+      if (!ext) return false;
+      ext.loseContext();
+      setTimeout(() => ext.restoreContext(), 300);
+      return true;
+    })()`);
+    assert.equal(lost, true, 'WEBGL_lose_context extension available for context-loss regression');
+    await page.waitForTimeout(500);
+    await waitForExpr(
+      page,
+      `(() => { const h = document.querySelector('.globe-canvas')?.__flapsGlobe; return Boolean(h && h.map.isStyleLoaded() && h.map.getLayer('flight-arcs-3d') && h.getElevatedVertexCount() > 0); })()`,
+      10_000,
+    );
+    const afterRestore = await page.evaluate<{ hasLayer: boolean; vertices: number }>(`(() => {
+      const h = document.querySelector('.globe-canvas').__flapsGlobe;
+      return { hasLayer: Boolean(h.map.getLayer('flight-arcs-3d')), vertices: h.getElevatedVertexCount() };
+    })()`);
+    assert.equal(afterRestore.hasLayer, true, 'flight-arcs-3d restored after WebGL context loss');
+    assert.ok(afterRestore.vertices > 0, `flight-arcs-3d mesh re-uploaded (${afterRestore.vertices} vertices)`);
 
     const originHost = new URL(srv.url).host;
     for (const u of urls) {
@@ -251,10 +360,39 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 1);
     }
 
+    // Europe-only flights still cap initial overview zoom under computeOverviewMaxZoom (limb stays visible)
+    await page.route('**/api/flights', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as {
+        upcoming: Array<{ flightNumber: string }>;
+        past: Array<{ flightNumber: string }>;
+      };
+      const europe = {
+        upcoming: body.upcoming.filter((f) => f.flightNumber === 'AF1680'),
+        past: body.past.filter((f) => f.flightNumber === 'BA303'),
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(europe) });
+    });
+    await page.getByRole('link', { name: 'Vols' }).click();
+    await page.waitForSelector('.flight-list');
+    await page.getByRole('link', { name: 'Globe' }).click();
+    await waitForArcs(page, 2);
+    const eurCam = await page.evaluate<{ zoom: number; lat: number }>(`(() => {
+      const m = document.querySelector('.globe-canvas').__flapsGlobe.map;
+      return { zoom: m.getZoom(), lat: m.getCenter().lat };
+    })()`);
+    const eurCap = computeOverviewMaxZoom({ width: 390, height: 844 }, eurCam.lat);
+    assert.ok(
+      eurCam.zoom <= eurCap + 1e-4 && eurCam.zoom <= 2.2,
+      `Europe-only overview zoom ${eurCam.zoom} must stay <= cap ${eurCap}`,
+    );
+
     assert.deepEqual(await page.evaluate<string[]>('window.__csp'), [], 'zero CSP violations');
     assert.deepEqual(errors, [], `console errors: ${errors.join('; ')}`);
     await ctx.close();
-    process.stdout.write('PASS e2e: globe lazy load, arcs, camera, selection, CSP & 5 round-trips\n');
+    process.stdout.write(
+      'PASS e2e: globe lazy load, arcs, camera, curvature, overview cap, selection, CSP & 5 round-trips\n',
+    );
 
     // 2. Offline Service Worker test: banner visible, globe + arcs rendered on solid sphere, zero tiles cached
     const offCtx = await browser.newContext({

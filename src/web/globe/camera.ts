@@ -37,32 +37,55 @@ function allPointsInside(map: MapLibreMap, points: readonly LonLat[], vp: Camera
 export interface FitPlan {
   center: LonLat;
   zoom: number;
+  maxZoom: number;
   points: LonLat[];
+  activePoints: LonLat[];
   viewport: CameraViewport;
   padding: CameraPadding;
 }
 
-/** Pure part of the overview camera (reads the container size once): spherical centroid, zoom, distinct endpoints. */
+/** Pure part of the overview camera (reads the container size once): spherical centroid, capped zoom, distinct endpoints. */
 export function planFitFlights(
   map: MapLibreMap,
   list: FlightList,
   padding: CameraPadding = DEFAULT_GLOBE_PADDING,
 ): FitPlan {
   const viewport = viewportOf(map);
-  const { target, points } = cameraForFlightList(list, viewport, padding);
+  const { target, points, activePoints, maxZoom } = cameraForFlightList(list, viewport, padding);
   // Many flights share a handful of airports: project each distinct point once.
-  return { center: target.center, zoom: target.zoom, points: uniquePoints(points), viewport, padding };
+  return {
+    center: target.center,
+    zoom: target.zoom,
+    maxZoom,
+    points: uniquePoints(points),
+    activePoints: uniquePoints(activePoints),
+    viewport,
+    padding,
+  };
 }
 
-/** Applies a plan with `jumpTo`, refining zoom up to 4 times if any endpoint exits the padded frame. */
+/**
+ * Applies the overview plan with `jumpTo`.
+ *
+ * Framing rule:
+ * - Never exceeds `plan.maxZoom` (so the planetary limb stays visible).
+ * - If the overview was capped at `plan.maxZoom` (clustered flights), trust the spherical framing
+ *   and only step down if the active flight's endpoints would fall outside the padded frame.
+ * - Otherwise (wide intercontinental spread already below the cap), refine zoom down at most 4×
+ *   until projected endpoints fit inside the padded frame.
+ */
 export function applyFitPlan(map: MapLibreMap, plan: FitPlan): void {
-  const { center, points, viewport, padding } = plan;
-  let zoom = plan.zoom;
+  const { center, points, activePoints, viewport, padding, maxZoom } = plan;
+  let zoom = Math.min(plan.zoom, maxZoom);
   map.jumpTo({ center: [center[0], center[1]], zoom, padding });
   if (points.length === 0) return;
 
+  const capped = zoom >= maxZoom - 1e-6;
+  const checkedPoints = capped ? activePoints : points;
+  if (checkedPoints.length === 0) return;
+
   for (let i = 0; i < 4; i++) {
-    if (allPointsInside(map, points, viewport, padding)) break;
+    if (allPointsInside(map, checkedPoints, viewport, padding)) break;
     const nextZoom = Math.max(GLOBE_MIN_ZOOM, zoom - 0.25);
     if (nextZoom === zoom) break;
     zoom = nextZoom;
