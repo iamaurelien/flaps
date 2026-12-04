@@ -101,10 +101,12 @@ async function main(): Promise<void> {
     await shot(page, 'passeport-ferme.png');
 
     // ── 2. Ouverture au clic : rotation 3D, focus sur le titre, état mémorisé ──
+    // la transition de transform est observée par événement (pas par échantillonnage à 160 ms, sensible à la charge)
+    await page.evaluate(
+      `window.__runs = []; document.querySelector('.pp-cover').addEventListener('transitionrun', (e) => window.__runs.push(e.propertyName));`,
+    );
     await page.locator('.pp-cover-front').click();
     await page.waitForTimeout(160);
-    const transform = await page.evaluate<string>(`getComputedStyle(document.querySelector('.pp-cover')).transform`);
-    assert.match(transform, /^matrix3d\(/, `rotation 3D en cours : ${transform}`);
     assert.equal(
       await page.evaluate<string>(`getComputedStyle(document.querySelector('.pp-cover')).transformStyle`),
       'preserve-3d',
@@ -115,6 +117,10 @@ async function main(): Promise<void> {
     );
     await shot(page, 'passeport-ouverture.png');
     await waitForExpr(page, `getComputedStyle(document.querySelector('.pp-cover')).visibility === 'hidden'`);
+    assert.ok((await page.evaluate<string[]>('window.__runs')).includes('transform'), 'transition de transform lancée');
+    const endTransform = await page.evaluate<string>(`getComputedStyle(document.querySelector('.pp-cover')).transform`);
+    const m11 = Number(endTransform.match(/^matrix3d\(([-\d.e]+),/)?.[1]);
+    assert.ok(m11 < -0.9, `couverture pivotée de ~168° autour de Y : ${endTransform}`);
     assert.ok(await page.locator('.pp-page').isVisible(), 'page intérieure visible');
     assert.equal(await page.locator('.pp-page').getAttribute('inert'), null);
     await waitForExpr(page, `document.activeElement?.id === 'pp-doc-title'`);
