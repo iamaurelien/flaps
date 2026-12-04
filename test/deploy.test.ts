@@ -84,7 +84,6 @@ case "$1 $2" in
   "compose build") echo "\${STUB_BUILD_ID:-sha256:new}" > "$(f flaps:test)"; [ "\${STUB_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose up") cp "$(f flaps:test)" "$STUB_STATE/running"; exit 0 ;;
   "compose ps") { [ -n "\${STUB_RUNNING:-}" ] || [ -f "$STUB_STATE/running" ]; } && echo cid; exit 0 ;;
-  "inspect --format") cat "$STUB_STATE/running" ;;
   "image inspect") N="\${@: -1}"; [ -f "$(f "$N")" ] && cat "$(f "$N")" || exit 1 ;;
   "image tag") exit 0 ;;
 esac

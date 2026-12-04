@@ -23,17 +23,16 @@ HEALTH_URL="$(health_url)"
 IMAGE="$(docker compose config --images | head -n 1)"
 [[ -n "$IMAGE" ]] || die "cannot resolve the image name from docker-compose.yml"
 PREVIOUS="${IMAGE%:*}:previous"
+LASTGOOD="${IMAGE%:*}:last-good"
 
 image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
 
-# Image id of the container that is running now AND answers /healthz; empty when there is none.
-# (Not the tag on disk: after a failed deploy the tag points to the broken build.)
-running_healthy_image() {
-  local cid
-  cid="$(docker compose ps --status running -q flaps 2>/dev/null | head -n 1)"
-  [[ -n "$cid" ]] || return 0
-  curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1 || return 0
-  docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true
+# True when a container is running and answers /healthz. The image to keep as :previous is then the last one
+# that deployed healthy (tag :last-good), never the tag on disk, which points to the broken build after a
+# failed deploy. (Container image ids are not reliable with the containerd image store, so they are not used.)
+running_healthy() {
+  [[ -n "$(docker compose ps --status running -q flaps 2>/dev/null | head -n 1)" ]] &&
+    curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1
 }
 
 cmd_deploy() {
@@ -60,8 +59,13 @@ cmd_deploy() {
   fi
 
   local old_id new_id
-  old_id="$(running_healthy_image)"
-  [[ -n "$old_id" ]] || log "no healthy running container: $PREVIOUS is left as it is"
+  if running_healthy; then
+    old_id="$(image_id "$LASTGOOD")"
+    [[ -n "$old_id" ]] || old_id="$(image_id "$IMAGE")"
+  else
+    old_id=""
+    log "no healthy running container: $PREVIOUS is left as it is"
+  fi
   log "building $IMAGE"
   docker compose build || die "build failed, the running container is untouched"
   new_id="$(image_id "$IMAGE")"
@@ -75,6 +79,7 @@ cmd_deploy() {
     log "deploy FAILED after ${SECONDS}s; run 'deploy/deploy.sh rollback' to return to $PREVIOUS"
     return 1
   fi
+  docker tag "$IMAGE" "$LASTGOOD"
   log "deploy OK in ${SECONDS}s"
 }
 
@@ -87,6 +92,7 @@ cmd_rollback() {
     log "rollback FAILED after ${SECONDS}s"
     return 1
   fi
+  docker tag "$IMAGE" "$LASTGOOD"
   log "rollback OK in ${SECONDS}s (database untouched; restore a backup with deploy/backup.sh restore if the schema changed)"
 }
 

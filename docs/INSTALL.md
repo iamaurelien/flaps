@@ -322,8 +322,9 @@ deploy/deploy.sh
 ```
 
 On `main` with a clean tree, the script runs `git pull --ff-only`, takes a backup, builds, tags the
-image that was running as `<image>:previous` (only when the build produced a different image, so re-running
-is harmless), runs `docker compose up -d` and polls `/healthz` on `127.0.0.1:$PORT` for up to
+last image that deployed healthy (`<image>:last-good`) as `<image>:previous`, only when a healthy container is running
+now and the build produced a different image: re-running is harmless, and a failed deploy never replaces the good
+rollback image, runs `docker compose up -d` and polls `/healthz` on `127.0.0.1:$PORT` for up to
 `HEALTH_TIMEOUT` seconds (default 60). It exits non-zero, prints the last container logs and names the
 rollback command on any failure; a failed build leaves the running container untouched.
 Options: `--no-pull` (deploy the current checkout), `--no-backup`. `deploy/deploy.sh status` shows image ids,
