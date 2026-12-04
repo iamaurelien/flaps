@@ -137,11 +137,15 @@ export function extractCookie(res: Response): string {
 }
 
 /** Outbound URL templates documented in docs/PROVIDERS.md (`https://host/path/{param}` between backticks). */
-export function documentedUrlPatterns(): RegExp[] {
+export function documentedUrlTemplates(): string[] {
   const doc = readFileSync(new URL('../docs/PROVIDERS.md', import.meta.url), 'utf8');
   const section = doc.split('## Server allowlist')[1]?.split('\n## ')[0] ?? '';
-  return [...section.matchAll(/`(https:\/\/[^`\s]+)`/g)].map((m) => {
-    const escaped = (m[1] ?? '').replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+  return [...section.matchAll(/`(https:\/\/[^`\s]+)`/g)].map((m) => m[1] ?? '');
+}
+
+export function documentedUrlPatterns(): RegExp[] {
+  return documentedUrlTemplates().map((template) => {
+    const escaped = template.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
     return new RegExp(`^${escaped.replace(/\{[A-Za-z]+\}/g, '[A-Za-z0-9,]+')}$`);
   });
 }

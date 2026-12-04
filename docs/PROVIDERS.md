@@ -8,9 +8,9 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
 
 ## Server allowlist
 
-- `api.adsbdb.com` — flight route suggestion for `GET /api/lookup/flight` when `FLAPS_PROVIDER` is not
-  `fake`: server-side GET of `https://api.adsbdb.com/v0/callsign/{flightNumber}` with a 5 s timeout, a generic
-  `User-Agent` (`Flaps/<version> (self-hosted)`), a SQLite cache (7 days for 200, 24 h for 404) and a
+- `api.adsbdb.com` — flight route suggestion for `GET /api/lookup/flight`, and ICAO callsign of a flight number
+  for the tracker (J4, same cached lookup), when `FLAPS_PROVIDER` is not `fake`: server-side GET of `https://api.adsbdb.com/v0/callsign/{flightNumber}` with a 5 s timeout, a generic
+  `User-Agent` (`Flaps/<version> (self-hosted)`), a SQLite cache (7 days for 200, 24 h for 404; key `adsbdb:v2:` since J4, the cached route carries the callsign) and a
   persistent quota of 400 requests per UTC day checked before every call. The result is only a
   suggestion: the user confirms origin and destination before saving the flight.
 
@@ -39,6 +39,10 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
 ## Planned (J4, not yet allowed)
 
 - aviationweather.gov (J4, NOAA) — METAR/TAF via the server proxy
+
+## Planned (J4b, not yet allowed)
+
+- aviationweather.gov (NOAA) — METAR via the server proxy
 
 ## Manual data generation (never in CI, never at runtime)
 
