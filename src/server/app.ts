@@ -20,6 +20,7 @@ import {
 } from './http/middleware.ts';
 import type { Logger } from './logger.ts';
 import type { FlightLookup } from './lookup/types.ts';
+import { passportRoutes } from './passport/routes.ts';
 import { pushRoutes } from './push/routes.ts';
 import type { PushService } from './push/service.ts';
 import { APP_VERSION } from './version.ts';
@@ -84,6 +85,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   );
   protectedApi.route('/', weatherRoutes({ airports, weather: deps.weather, now }));
   protectedApi.route('/', pushRoutes({ ...(deps.push ? { push: deps.push } : {}) }));
+  protectedApi.route('/', passportRoutes({ repo, now }));
   protectedApi.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', protectedApi);
 

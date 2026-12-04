@@ -107,3 +107,21 @@ export function CloseIcon() {
     </svg>
   );
 }
+
+export function CalendarIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M8 3v4M16 3v4" />
+    </svg>
+  );
+}
+
+export function ShareIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <path d="M12 3v12M8 7l4-4 4 4" />
+      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    </svg>
+  );
+}

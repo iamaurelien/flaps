@@ -98,8 +98,9 @@ export async function startPerfServer(flightCount: number) {
       return ref;
     });
     // Flight #1: AF1234 CDG -> JFK (active) for flyTo target.
-    const cdg = airports.get('CDG')!;
-    const jfk = airports.get('JFK')!;
+    const cdg = airports.get('CDG');
+    const jfk = airports.get('JFK');
+    if (!cdg || !jfk) throw new Error('Missing airport CDG or JFK');
     repo.insert({
       id: 'perf-af1234',
       flightNumber: 'AF1234',
@@ -131,8 +132,9 @@ export async function startPerfServer(flightCount: number) {
       const oi = pair ? pair[0] : Math.floor(rand() * hubs.length);
       let di = pair ? pair[1] : Math.floor(rand() * hubs.length);
       if (di === oi) di = (di + 1) % hubs.length;
-      const origin = hubs[oi]!;
-      const destination = hubs[di]!;
+      const origin = hubs[oi];
+      const destination = hubs[di];
+      if (!origin || !destination) throw new Error('Missing hub airport');
       const isPast = i % 2 === 0;
       const dayShift = (isPast ? -1 : 1) * (1 + (i % 90)) * 86_400_000;
       const schedDep = NOW_MS + dayShift;
@@ -247,7 +249,7 @@ interface RunResult {
 function percentile(sorted: readonly number[], p: number): number {
   if (sorted.length === 0) return 0;
   const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
-  return sorted[idx]!;
+  return sorted[idx] ?? 0;
 }
 
 /** Finds the `blink.user_timing` marks bounding the measured scenario (trace-clock µs). */
