@@ -197,6 +197,9 @@ function zoomForSpread(
   return Math.max(GLOBE_MIN_ZOOM, Math.min(maxZoom, rawZoom));
 }
 
+/** Test hook: number of point projections made by the overview fit (see the worst-case bound test). */
+export const overviewFitStats = { pointEvals: 0 };
+
 /**
  * True at this zoom when every `required` point (all points when `required` is null) is framed (front side, off the limb, inside the padded
  * frame) and every other point is either inside the padded frame or hidden behind the limb.
@@ -215,6 +218,7 @@ function overviewFits(
   const halfH = Math.max(1, viewport.height - padding.top - padding.bottom) / 2 - OVERVIEW_EDGE_MARGIN_PX;
   const fr = globeFrame(centerVec, zoom, centerLat, viewport.height);
   const fR = fr.f * fr.R;
+  overviewFitStats.pointEvals += vecs.length;
   for (let i = 0; i < vecs.length; i++) {
     const v = vecs[i] as Vec3;
     const u = dot(centerVec, v);

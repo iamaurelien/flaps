@@ -11,6 +11,7 @@ import {
   globeScreenRadiusPx,
   globeZoomForScreenRadius,
   OVERVIEW_TARGET_DIAMETER_RATIO,
+  overviewFitStats,
   projectGlobeOffset,
 } from './globeCamera.ts';
 
@@ -323,9 +324,10 @@ describe('globeCamera', () => {
     });
   });
 
-  it('keeps the overview lift under 30 ms for 400 endpoints, including the worst case where no zoom fits', () => {
+  it('bounds the worst-case cost of the overview lift on 400 endpoints', () => {
     // Worst case: endpoints all around the equator. Nothing fits the limb clearance, so every recenter
-    // candidate used to be scanned from its ceiling down to the minimum zoom (~200 ms before the bound).
+    // candidate used to be scanned from its ceiling down to the minimum zoom (~190 ms on 390x844 and
+    // ~320 ms on 1280x800 before the bound).
     const ring: LonLat[] = Array.from({ length: 400 }, (_, i) => [-180 + (360 * i) / 400, 0]);
     // Many random endpoints in a mid-latitude band: the scan runs for real on a fit that exists.
     let seed = 20260615;
@@ -334,19 +336,22 @@ describe('globeCamera', () => {
       return seed / 2 ** 32;
     };
     const band: LonLat[] = Array.from({ length: 400 }, () => [-100 + rnd() * 140, 20 + rnd() * 40]);
-    const best = (points: LonLat[], vp: { width: number; height: number }): number => {
-      computeGlobeCamera(points, vp, PAD, undefined, { overview: true });
-      let min = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < 5; i++) {
+    // A deterministic counter instead of a wall-clock budget (coverage instrumentation makes timing flaky).
+    // Measured today: ≤ 1.0 M evaluations (deterministic); without the bounds the 390x844 ring alone needs 2.1 M.
+    const MAX_POINT_EVALS = 1_500_000;
+    for (const vp of [VP_MOBILE, VP_DESKTOP]) {
+      for (const [name, points] of [
+        ['ring', ring],
+        ['band', band],
+      ] as const) {
+        overviewFitStats.pointEvals = 0;
         const t = performance.now();
         computeGlobeCamera(points, vp, PAD, undefined, { overview: true });
-        min = Math.min(min, performance.now() - t);
+        const ms = performance.now() - t;
+        expect(overviewFitStats.pointEvals, `${name} ${vp.width}x${vp.height}`).toBeLessThan(MAX_POINT_EVALS);
+        // Loose sanity bound on top of the counter (the unbounded scan took 190-320 ms).
+        expect(ms, `${name} ${vp.width}x${vp.height} ms`).toBeLessThan(100);
       }
-      return min;
-    };
-    for (const vp of [VP_MOBILE, VP_DESKTOP]) {
-      expect(best(ring, vp), `ring ${vp.width}x${vp.height}`).toBeLessThan(30);
-      expect(best(band, vp), `band ${vp.width}x${vp.height}`).toBeLessThan(30);
     }
   });
 });
