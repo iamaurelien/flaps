@@ -8,7 +8,7 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 
 - Single-owner passkey login, installable PWA (manifest, service worker).
 - Flights list (upcoming and past) and flight add screen, with a route suggestion from adsbdb when the provider is not `fake`.
-- 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. With `FLAPS_PROVIDER=adsblol`, a flight in the air shows its real ADS-B position (badge “En direct” and update time, altitude, ground speed, estimated delay) and the sheet shows the latest METAR of both airports. Without a fresh position, or with the `fake` provider off the network, the position is estimated from the schedule.
+- 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. With `FLAPS_PROVIDER=adsblol`, a flight in the air shows its real ADS-B position (badge “En direct” and update time, altitude, ground speed, estimated delay) and the sheet shows the latest METAR of both airports. With `FLAPS_PROVIDER=fake` the tracker simulates the position without any network and the sheet says so (“Position simulée”). Without a fresh position (older than 10 minutes), the position is estimated from the schedule.
 
 **License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
 
