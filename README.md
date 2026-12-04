@@ -2,13 +2,13 @@
 
 Flaps is a self-hosted, mobile-first progressive web app to track your flights: upcoming and past flights, a 3D globe of your routes, a flight passport (distance, hours, countries, airlines), airport weather, simple push alerts (takeoff, landing) and iCal export. Split-flap look, passkey login, one Docker container, SQLite, no paid API.
 
-**Status:** milestones J0 to J3 are merged on `main` (foundation, PWA shell, flights list and add screens, 3D globe with routes and a flight sheet). J4a (adsb.lol provider, server-side tracking, delay) is in review; J4b (airport weather, live position in the UI) follows. Not built yet: push alerts, boarding-pass scan, passport, iCal export. Private deployment (JD) waits for the owner's explicit go-ahead. Details in [docs/JALONS.md](docs/JALONS.md).
+**Status:** milestones J0 to J3 are merged on `main` (foundation, PWA shell, flights list and add screens, 3D globe with routes and a flight sheet); J4 (flight provider, tracking, weather) is in review. Not built yet: push alerts, boarding-pass scan, passport, iCal export. Private deployment (JD) waits for the owner's explicit go-ahead. Details in [docs/JALONS.md](docs/JALONS.md).
 
 **What works today:**
 
 - Single-owner passkey login, installable PWA (manifest, service worker).
 - Flights list (upcoming and past) and flight add screen, with a route suggestion from adsbdb when the provider is not `fake`.
-- 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. Positions are estimated from the schedule, not from live data.
+- 3D globe with geodesic arcs for your flights, an active-flight plane marker, and a bottom sheet with the flight details and a trips list. With `FLAPS_PROVIDER=adsblol`, a flight in the air shows its real ADS-B position (badge “En direct” and update time, altitude, ground speed, estimated delay) and the sheet shows the latest METAR of both airports. Without a fresh position, or with the `fake` provider off the network, the position is estimated from the schedule.
 
 **License:** source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, non-commercial use is allowed. It is not an OSI open-source license.
 
@@ -19,6 +19,7 @@ Flaps is a self-hosted, mobile-first progressive web app to track your flights: 
 - **OpenFreeMap (`tiles.openfreemap.org`, from the browser, Globe tab only):** vector tiles for the 3D globe (`/planet` and `/planet/*`). Sent without cookies, `Referer` or flight data; the CDN sees your IP, User-Agent and requested `z/x/y` tiles (zoom capped at 6). Chromium may emit NEL reports to Cloudflare; Safari does not. See [docs/PROVIDERS.md](docs/PROVIDERS.md).
 - **adsbdb (`api.adsbdb.com`, from the server, optional):** route suggestion on flight add and callsign of the flight, when `FLAPS_PROVIDER` is not `fake`, cached in SQLite and quota-capped at 400 requests/day.
 - **adsb.lol (`api.adsb.lol`, from the server, `FLAPS_PROVIDER=adsblol` only):** the ICAO callsign of a tracked flight, only between 1 h before departure and 2 h after arrival, at most every 4 minutes per flight, 400 requests/day. adsb.lol sees the server IP address.
+- **NOAA (`aviationweather.gov`, from the server, `FLAPS_PROVIDER=adsblol` only):** the airport codes of a flight whose sheet you open, to read the METAR; cached 10 minutes, 400 requests/day.
 
 ## Local development
 
