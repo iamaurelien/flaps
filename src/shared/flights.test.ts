@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AirportRef } from './flights.ts';
-import { type Flight, partitionFlights, toDayOffset } from './flights.ts';
+import { type Flight, partitionFlights, toDayOffset, totalFlights } from './flights.ts';
 
 const CDG: AirportRef = {
   iata: 'CDG',
@@ -90,5 +90,23 @@ describe('toDayOffset', () => {
     expect([-1, 0, 1, 2].map(toDayOffset)).toEqual([-1, 0, 1, 2]);
     expect(toDayOffset(3)).toBeNull();
     expect(toDayOffset('1')).toBeNull();
+  });
+});
+
+describe('totalFlights', () => {
+  it('compte les vols passés et à venir, pas seulement les vols à venir', () => {
+    const past = (id: string) =>
+      flight({ id, status: 'landed', scheduledDeparture: at(-600), scheduledArrival: at(-120) });
+    const list = partitionFlights(
+      [past('p1'), past('p2'), past('p3'), flight({ id: 'u1', scheduledDeparture: at(60) }), flight({ id: 'u2' })],
+      NOW,
+    );
+    expect(list.upcoming).toHaveLength(2);
+    expect(totalFlights(list)).toBe(5);
+  });
+
+  it('vaut 0 pour un carnet vide et compte un vol passé seul', () => {
+    expect(totalFlights({ upcoming: [], past: [] })).toBe(0);
+    expect(totalFlights({ upcoming: [], past: [flight({ id: 'p', status: 'landed' })] })).toBe(1);
   });
 });
