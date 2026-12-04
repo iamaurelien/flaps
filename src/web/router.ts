@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 
-export type RouteId = 'flights' | 'flights-new' | 'globe' | 'passport' | 'settings';
+export type RouteId = 'flights' | 'flights-new' | 'flights-bcbp' | 'globe' | 'passport' | 'settings';
 export type TabId = 'flights' | 'globe' | 'passport' | 'settings';
 
 export function parseRoute(hash: string): RouteId {
   const cleaned = (hash.replace(/^#\/?/, '').split(/[?#]/)[0] ?? '').replace(/\/+$/, '');
   if (cleaned === 'flights/new') return 'flights-new';
+  if (cleaned === 'flights/bcbp') return 'flights-bcbp';
   if (cleaned === 'globe' || cleaned === 'passport' || cleaned === 'settings' || cleaned === 'flights') {
     return cleaned;
   }
@@ -13,11 +14,13 @@ export function parseRoute(hash: string): RouteId {
 }
 
 export function routeHref(route: RouteId): string {
-  return route === 'flights-new' ? '#/flights/new' : `#/${route}`;
+  if (route === 'flights-new') return '#/flights/new';
+  if (route === 'flights-bcbp') return '#/flights/bcbp';
+  return `#/${route}`;
 }
 
 export function activeTab(route: RouteId): TabId {
-  return route === 'flights-new' ? 'flights' : route;
+  return route === 'globe' || route === 'passport' || route === 'settings' ? route : 'flights';
 }
 
 export function navigate(route: RouteId): void {

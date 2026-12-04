@@ -50,6 +50,13 @@ describe('HTTP middleware PWA headers & CSP', () => {
     expect(csp).not.toContain('unsafe');
   });
 
+  it('allows the camera for the boarding-pass scan on this origin only', async () => {
+    const res = await app.request('/');
+    expect(res.headers.get('permissions-policy')).toBe(
+      'camera=(self), microphone=(), geolocation=(), payment=(), usb=()',
+    );
+  });
+
   it('serves /sw.js with Cache-Control: no-cache', async () => {
     const res = await app.request('/sw.js');
     expect(res.status).toBe(200);

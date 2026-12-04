@@ -15,6 +15,15 @@ import {
 } from '../format.ts';
 import { routeHref } from '../router.ts';
 
+/** Fields pre-filled from a boarding pass. Held in memory by the App only, never persisted. */
+export interface AddFlightPrefill {
+  flightNumber: string;
+  date: string;
+  origin: string;
+  destination: string;
+  detail: string;
+}
+
 export interface AddFlightScreenProps {
   onFlightAdded: (flight: Flight) => void;
 }
