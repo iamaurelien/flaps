@@ -1,6 +1,7 @@
 import type { Flight } from '../shared/flights.ts';
 import { fr } from '../shared/i18n/fr.ts';
 import { localTime, offsetMinutes } from '../shared/time.ts';
+import type { WeatherObs } from '../shared/weather.ts';
 
 const dateHeadingFmt = new Intl.DateTimeFormat('fr-FR', {
   weekday: 'short',
@@ -69,4 +70,34 @@ export function flightStatusDisplay(flight: Flight): { label: string; tone: Stat
     return { label: fr.flights.status.landed, tone: 'neutral' };
   }
   return { label: fr.flights.status.scheduled, tone: 'ontime' };
+}
+
+const clockFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/** Time of day on the device clock ("14:32"), for "updated at" labels. */
+export function formatClockTime(ms: number): string {
+  return Number.isFinite(ms) ? clockFmt.format(ms) : '—';
+}
+
+export function formatAltitudeFt(ft: number): string {
+  return `${numberFmt.format(Math.round(ft))} ft`;
+}
+
+/** Delay in minutes for the sheet: "À l'heure", "+25 min", "−5 min". */
+export function formatDelay(min: number): string {
+  return min === 0 ? fr.globe.flight.onTime : fr.globe.flight.delayValue(min);
+}
+
+/** One compact line: conditions, wind, temperature ("Pluie · vent 270° 12 kt, raf. 21 · 18 °C"). */
+export function formatWeather(w: WeatherObs): string {
+  const w8 = fr.globe.weather;
+  const conditions = w.phenomenon ? w8.phenomenon[w.phenomenon] : w.sky ? w8.sky[w.sky] : null;
+  const wind = w.windKt === null ? null : w.windKt === 0 ? w8.calm : w8.wind(w.windDirDeg, w.windKt, w.gustKt);
+  const temp = w.tempC === null ? null : w8.temperature(w.tempC);
+  return [conditions, wind, temp].filter((part): part is string => part !== null).join(' · ');
+}
+
+/** "14:50" of the METAR observation time, UTC. */
+export function formatObservedUtc(iso: string): string {
+  return iso.slice(11, 16);
 }

@@ -94,3 +94,15 @@ export function estimateDelayMinutes(i: DelayInput): number {
   }
   return i.actualDep === null ? 0 : Math.round((i.actualDep - i.schedDep) / MINUTE_MS);
 }
+
+/** The flights screen re-reads the list only while something can change: a flight in the air or about to leave. */
+export function needsLiveRefresh(
+  flights: ReadonlyArray<{ status: FlightStatus; scheduledDeparture: string }>,
+  nowMs: number,
+): boolean {
+  return flights.some(
+    (f) =>
+      f.status === 'active' ||
+      (f.status === 'scheduled' && Date.parse(f.scheduledDeparture) - nowMs <= WINDOW_BEFORE_MS),
+  );
+}
