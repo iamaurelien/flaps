@@ -165,9 +165,11 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     assert.ok(credit?.includes('OpenMapTiles') && credit?.includes('OpenStreetMap'));
     assert.equal(await page.locator('a[href*="evil.example"]').count(), 0);
 
-    // Inspect MapLibre layers, 11 arcs, camera bounds, overview zoom cap, arc curvature, selection, and theme repaint
+    // Inspect MapLibre layers, 11 arcs, elevated 3D layer, camera bounds, overview zoom cap, arc curvature, selection, and theme repaint
     const mapCheck = await page.evaluate<{
       arcLayers: string[];
+      hasElevatedLayer: boolean;
+      elevatedVertices: number;
       arcCount: number;
       hasCancelled: boolean;
       divertedDest: string | null;
@@ -189,6 +191,8 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       const map = h.map;
       const layers = map.getStyle().layers.map(l => l.id);
       const arcLayers = layers.filter(id => id.startsWith('arcs-'));
+      const hasElevatedLayer = Boolean(map.getLayer('flight-arcs-3d'));
+      const elevatedVertices = h.getElevatedVertexCount();
       const data = h.getArcsData();
       const features = data.features || [];
       const pad = { top: 80, right: 24, bottom: 96, left: 24 };
@@ -235,6 +239,8 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
         document.documentElement.dataset.theme = 'dark';
         resolve({
           arcLayers,
+          hasElevatedLayer,
+          elevatedVertices,
           arcCount: features.length,
           hasCancelled: features.some(f => f.properties.flightNumber === 'AF6204'),
           divertedDest: features.find(f => f.properties.flightNumber === 'IB6251')?.properties.destination ?? null,
@@ -256,6 +262,8 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     })()`);
 
     assert.deepEqual(mapCheck.arcLayers.sort(), ['arcs-hit', 'arcs-past', 'arcs-upcoming'], 'exact 3 arc layers');
+    assert.equal(mapCheck.hasElevatedLayer, true, 'custom 3D layer flight-arcs-3d mounted');
+    assert.ok(mapCheck.elevatedVertices > 0, `flight-arcs-3d populated (${mapCheck.elevatedVertices} vertices)`);
     assert.equal(mapCheck.arcCount, 11, '12 fake flights -> 11 arcs (cancelled excluded)');
     assert.equal(mapCheck.hasCancelled, false, 'cancelled AF6204 excluded');
     assert.equal(mapCheck.divertedDest, 'BOS', 'diverted IB6251 ends at BOS');
@@ -283,6 +291,56 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       mapCheck.lightColor.includes('#0b6b79'),
       `theme updated arc paint via setPaintProperty: ${mapCheck.lightColor}`,
     );
+
+    // Click on the visible elevated 3D ribbon (LX38 ZRH->SFO over Greenland) selects LX38 rather than deselecting.
+    const lxProbe = await page.evaluate<{
+      id: string;
+      ribbonPt: { x: number; y: number } | null;
+      groundPt: { x: number; y: number } | null;
+    }>(`(() => {
+      const h = document.querySelector('.globe-canvas').__flapsGlobe;
+      const f = h.getArcsData().features.find(x => x.properties.flightNumber === 'LX38');
+      if (!f) return { id: '', ribbonPt: null, groundPt: null };
+      const coords = f.geometry.coordinates;
+      const mid = coords[Math.floor(coords.length / 2)];
+      const gp = h.map.project(mid);
+      return { id: f.id, ribbonPt: h.projectElevatedArcPoint(f.id, 0.5), groundPt: { x: gp.x, y: gp.y } };
+    })()`);
+    assert.ok(lxProbe.id && lxProbe.ribbonPt && lxProbe.groundPt, 'LX38 elevated midpoint projected');
+    const ribbonLiftPx = Math.hypot(lxProbe.ribbonPt.x - lxProbe.groundPt.x, lxProbe.ribbonPt.y - lxProbe.groundPt.y);
+    assert.ok(ribbonLiftPx >= 4, `LX38 ribbon visibly elevated above ground track (${ribbonLiftPx.toFixed(1)}px)`);
+    await page.mouse.click(canvasBox.x + lxProbe.ribbonPt.x, canvasBox.y + lxProbe.ribbonPt.y);
+    await page.waitForSelector('#flight-sheet-title', { timeout: 5_000 });
+    assert.ok(
+      (await page.locator('#flight-sheet-title').textContent())?.includes('LX38'),
+      'clicking elevated 3D ribbon selects LX38',
+    );
+    await page.getByRole('button', { name: 'Fermer' }).click();
+    await page.waitForSelector('#flight-sheet-title', { state: 'detached' });
+
+    // Regression: WebGL context loss + restore (300 ms) must restore custom layer `flight-arcs-3d` with its mesh.
+    const lost = await page.evaluate<boolean>(`(() => {
+      const canvas = document.querySelector('canvas.maplibregl-canvas');
+      const gl = canvas?.getContext('webgl2') || canvas?.getContext('webgl');
+      const ext = gl?.getExtension('WEBGL_lose_context');
+      if (!ext) return false;
+      ext.loseContext();
+      setTimeout(() => ext.restoreContext(), 300);
+      return true;
+    })()`);
+    assert.equal(lost, true, 'WEBGL_lose_context extension available for context-loss regression');
+    await page.waitForTimeout(500);
+    await waitForExpr(
+      page,
+      `(() => { const h = document.querySelector('.globe-canvas')?.__flapsGlobe; return Boolean(h && h.map.isStyleLoaded() && h.map.getLayer('flight-arcs-3d') && h.getElevatedVertexCount() > 0); })()`,
+      10_000,
+    );
+    const afterRestore = await page.evaluate<{ hasLayer: boolean; vertices: number }>(`(() => {
+      const h = document.querySelector('.globe-canvas').__flapsGlobe;
+      return { hasLayer: Boolean(h.map.getLayer('flight-arcs-3d')), vertices: h.getElevatedVertexCount() };
+    })()`);
+    assert.equal(afterRestore.hasLayer, true, 'flight-arcs-3d restored after WebGL context loss');
+    assert.ok(afterRestore.vertices > 0, `flight-arcs-3d mesh re-uploaded (${afterRestore.vertices} vertices)`);
 
     const originHost = new URL(srv.url).host;
     for (const u of urls) {

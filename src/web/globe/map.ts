@@ -10,6 +10,7 @@ import { ARCS_HIT_LAYER, ARCS_PAST_LAYER, ensureArcsLayers, setArcsData, setSele
 import { createGlobeAtmosphere } from './atmosphere.ts';
 import { fetchOpenFreeMapSource, GLOBE_MAX_ZOOM } from './basemap.ts';
 import { applyFitPlan, flyToFlightOnGlobe, planFitFlights } from './camera.ts';
+import type { BuiltArcMesh } from './elevatedArcs.ts';
 import { createElevatedArcsController, createElevatedArcsMeshBuilder, ELEVATED_ARCS_LAYER_ID } from './elevatedArcs.ts';
 import { createPlaneController } from './plane.ts';
 import { applyGlobePalette, buildBasemapLayers, buildGlobeStyle, readGlobePalette } from './style.ts';
@@ -71,6 +72,7 @@ export function mountGlobe(
   let refitDue = false;
   let flightById = new Map<string, Flight>();
   let lastArcsData: { type: 'FeatureCollection'; features: ArcFeature[] } = { type: 'FeatureCollection', features: [] };
+  let lastElevatedMesh: BuiltArcMesh | null = null;
   let applyGen = 0;
   let selectedId: string | null = null;
 
@@ -159,7 +161,8 @@ export function mountGlobe(
         if (performance.now() - sliceStart > SLICE_MS && !(await next())) return;
       }
       if (!(await next())) return;
-      elevatedArcs.setMesh(builder.finish());
+      lastElevatedMesh = builder.finish();
+      elevatedArcs.setMesh(lastElevatedMesh);
     }
     if (!refitDue) return endSlice();
     if (!(await next())) return;
@@ -225,13 +228,18 @@ export function mountGlobe(
     if (navigator.onLine === false) setBasemapUnavailable(true);
   });
 
-  map.on('click', ARCS_HIT_LAYER, (e) => {
-    const id = e.features?.[0]?.id;
-    selectFlight(id != null ? String(id) : null);
-  });
   map.on('click', (e) => {
-    if (!map.getLayer(ARCS_HIT_LAYER)) return;
-    if (map.queryRenderedFeatures(e.point, { layers: [ARCS_HIT_LAYER] }).length === 0) selectFlight(null);
+    const elevatedHit = elevatedArcs?.hitTest(e.point) ?? null;
+    if (elevatedHit) {
+      selectFlight(elevatedHit);
+      return;
+    }
+    if (!map.getLayer(ARCS_HIT_LAYER)) {
+      selectFlight(null);
+      return;
+    }
+    const groundId = map.queryRenderedFeatures(e.point, { layers: [ARCS_HIT_LAYER] })[0]?.id;
+    selectFlight(groundId != null ? String(groundId) : null);
   });
 
   const syncPalette = () => {
@@ -266,6 +274,26 @@ export function mountGlobe(
     callbacks.onContextLost?.(true);
     scheduleRecovery();
   };
+  // MapLibre excludes custom layers from its context-loss style snapshot (`_restoreStyleSnapshot`).
+  // Re-attach `flight-arcs-3d` and re-upload the cached mesh once the restored style finishes loading.
+  const restoreElevatedLayer = () => {
+    if (destroyed || !elevatedArcs) return;
+    const reattach = () => {
+      if (destroyed || !elevatedArcs) return;
+      ensureElevatedLayer();
+      if (lastElevatedMesh) {
+        elevatedArcs.setMesh(lastElevatedMesh);
+      } else if (lastArcsData.features.length > 0) {
+        elevatedArcs.setData(lastArcsData);
+      }
+      elevatedArcs.setSelectedId(selectedId);
+      elevatedArcs.setPalette(readGlobePalette());
+    };
+    if (map.isStyleLoaded()) reattach();
+    else map.once('style.load', reattach);
+  };
+  map.on('webglcontextrestored', restoreElevatedLayer);
+
   const onRestored = () => {
     contextLost = false;
     clearTimer();
@@ -276,7 +304,16 @@ export function mountGlobe(
   canvas.addEventListener('webglcontextrestored', onRestored);
   document.addEventListener('visibilitychange', onVis);
 
-  const handle = { map, selectFlight, flyToFlight, getArcsData: () => lastArcsData, getPlanes: planes.getPlanes };
+  const handle = {
+    map,
+    selectFlight,
+    flyToFlight,
+    getArcsData: () => lastArcsData,
+    getPlanes: planes.getPlanes,
+    getElevatedVertexCount: () => elevatedArcs?.getVertexCount() ?? 0,
+    projectElevatedArcPoint: (flightId: string, fraction = 0.5) =>
+      elevatedArcs?.projectArcPoint(flightId, fraction) ?? null,
+  };
   (container as unknown as Record<string, unknown>).__flapsGlobe = handle;
 
   return {
