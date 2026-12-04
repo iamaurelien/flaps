@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
 import { FakeProvider } from '../src/mock/FakeProvider.ts';
+import { FakeWeather } from '../src/mock/FakeWeather.ts';
 import { seedFakeFlights } from '../src/mock/seed.ts';
 import { loadAirports } from '../src/server/airports.ts';
 import { createApp } from '../src/server/app.ts';
@@ -71,6 +72,7 @@ async function startShotServer() {
     repo,
     airports,
     lookup,
+    weather: new FakeWeather(now),
     serveStatic: true,
     now,
   });

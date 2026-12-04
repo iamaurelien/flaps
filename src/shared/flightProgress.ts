@@ -1,6 +1,7 @@
-import type { FlightStatus } from './flights.ts';
+import type { FlightStatus, LivePosition } from './flights.ts';
 import { haversineKm } from './geo.ts';
 import { cross, dot, fromUnitVec, type LonLat, norm, toUnitVec } from './geodesic.ts';
+import { isLiveFresh } from './tracking.ts';
 
 interface Point {
   lat: number;
@@ -18,6 +19,8 @@ export interface ProgressFlight {
   origin: Point;
   destination: Point;
   divertedTo: Point | null;
+  /** Last provider position, if any: used by `withLivePosition` only. */
+  live?: LivePosition | null;
 }
 
 export type ProgressPhase = 'before' | 'airborne' | 'after';
@@ -125,6 +128,34 @@ export function computeFlightProgress(flight: ProgressFlight, nowMs: number): Fl
     totalKm,
     flownKm: totalKm * fraction,
     remainingKm: totalKm * (1 - fraction),
+  };
+}
+
+export type LiveProgress = FlightProgress & { live: LivePosition | null };
+
+/**
+ * Replaces the estimated position by the provider's when the flight is active and the position is fresh
+ * (`LIVE_FRESH_MS`); progress and remaining distance then follow the real position. Otherwise the estimate
+ * is returned untouched with `live: null`.
+ */
+export function withLivePosition(flight: ProgressFlight, progress: FlightProgress, nowMs: number): LiveProgress {
+  const live = flight.live ?? null;
+  if (!live || flight.status !== 'active' || !isLiveFresh(Date.parse(live.observedAt), nowMs)) {
+    return { ...progress, live: null };
+  }
+  const end = flight.divertedTo ?? flight.destination;
+  const flownKm = haversineKm(flight.origin.lat, flight.origin.lon, live.lat, live.lon);
+  const remainingKm = haversineKm(live.lat, live.lon, end.lat, end.lon);
+  const sum = flownKm + remainingKm;
+  return {
+    ...progress,
+    phase: 'airborne',
+    fraction: sum > 0 ? flownKm / sum : 0,
+    position: [live.lon, live.lat],
+    headingDeg: live.headingDeg,
+    flownKm,
+    remainingKm,
+    live,
   };
 }
 

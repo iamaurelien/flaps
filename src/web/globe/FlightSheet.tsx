@@ -1,21 +1,30 @@
 import { memo } from 'preact/compat';
 import { useEffect, useState } from 'preact/hooks';
-import { computeFlightProgress, formatProgressPercent } from '../../shared/flightProgress.ts';
+import { computeFlightProgress, formatProgressPercent, withLivePosition } from '../../shared/flightProgress.ts';
 import type { Flight } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
 import type { SheetSnap } from '../../shared/sheetSnap.ts';
+import type { WeatherByAirport } from '../../shared/weather.ts';
+import { getJson } from '../api.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import {
   flightStatusDisplay,
+  formatAltitudeFt,
+  formatClockTime,
   formatDayOffsetBadge,
+  formatDelay,
   formatDistanceKm,
   formatDurationMs,
   formatFlightTime,
+  formatObservedUtc,
   formatUtcOffset,
+  formatWeather,
+  liveNote,
 } from '../format.ts';
 
 const REFRESH_MS = 30_000;
+const WEATHER_REFRESH_MS = 60_000;
 
 export interface FlightSheetProps {
   flight: Flight;
@@ -56,9 +65,61 @@ function timeLeftLabel(phase: 'before' | 'airborne' | 'after', arrivalMs: number
   return formatDurationMs(arrivalMs - nowMs);
 }
 
+/** Latest METAR at both airports of a flight that has not landed. Nothing is shown when it is unavailable. */
+function WeatherBlock({ flight }: { flight: Flight }) {
+  const [weather, setWeather] = useState<WeatherByAirport | null>(null);
+  const pending = flight.status === 'scheduled' || flight.status === 'active';
+  const end = flight.divertedTo ?? flight.destination;
+  const codes = `${flight.origin.iata},${end.iata}`;
+  // A different flight starts from an empty block; a refresh of the same one keeps showing the last METAR.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `codes` is the trigger, not a value read here
+  useEffect(() => setWeather(null), [codes]);
+  // The server caches a METAR for 10 minutes, so reading it again every minute costs no NOAA request.
+  useEffect(() => {
+    if (!pending) return;
+    const ac = new AbortController();
+    const load = () =>
+      getJson<WeatherByAirport>(`/api/weather?airports=${codes}`, ac.signal)
+        .then((data) => !ac.signal.aborted && setWeather(data))
+        .catch(() => {});
+    void load();
+    const id = window.setInterval(() => !document.hidden && void load(), WEATHER_REFRESH_MS);
+    return () => {
+      window.clearInterval(id);
+      ac.abort();
+    };
+  }, [codes, pending]);
+
+  const rows = [flight.origin.iata, end.iata].flatMap((iata) => {
+    const obs = weather?.[iata];
+    return obs ? [{ iata, obs }] : [];
+  });
+  if (rows.length === 0) return null;
+  return (
+    <section class="flight-sheet-weather" aria-label={fr.globe.weather.title} data-testid="flight-weather">
+      <h3 class="flight-sheet-weather-title">{fr.globe.weather.title}</h3>
+      <ul class="flight-sheet-weather-list">
+        {rows.map(({ iata, obs }) => (
+          <li key={iata}>
+            <span class="mono flight-sheet-weather-code" translate={false}>
+              {iata}
+            </span>
+            <span>{formatWeather(obs)}</span>
+            <span class="flight-sheet-weather-time mono" translate={false}>
+              {fr.globe.weather.observed(formatObservedUtc(obs.observedAt))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Details of the open detent. Memoized: toggling the detent re-renders the sheet, not these rows. */
 const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: Flight; nowMs: number }) {
-  const progress = computeFlightProgress(flight, nowMs);
+  const progress = withLivePosition(flight, computeFlightProgress(flight, nowMs), nowMs);
+  const { live } = progress;
+  const tracked = flight.status === 'active' || flight.status === 'landed';
   const end = flight.divertedTo ?? flight.destination;
   const offsetText = formatDayOffsetBadge(flight.arrivalDayOffset);
   const cancelled = flight.status === 'cancelled';
@@ -114,9 +175,34 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
               {timeLeftLabel(progress.phase, progress.arrivalMs, nowMs)}
             </dd>
           </div>
+          {live && (
+            <>
+              <div>
+                <dt>{fr.globe.flight.altitude}</dt>
+                <dd class="mono" translate={false}>
+                  {formatAltitudeFt(live.altitudeFt)}
+                </dd>
+              </div>
+              <div>
+                <dt>{fr.globe.flight.groundSpeed}</dt>
+                <dd class="mono" translate={false}>
+                  {Math.round(live.groundSpeedKt)} kt
+                </dd>
+              </div>
+            </>
+          )}
+          {tracked && (
+            <div>
+              <dt>{flight.status === 'landed' ? fr.globe.flight.delayFinal : fr.globe.flight.delayEstimated}</dt>
+              <dd class="mono" translate={false}>
+                {formatDelay(flight.delayMinutes)}
+              </dd>
+            </div>
+          )}
         </dl>
       )}
-      <p class="body-muted flight-sheet-note">{fr.globe.flight.estimateNote}</p>
+      <WeatherBlock flight={flight} />
+      <p class="body-muted flight-sheet-note">{live ? liveNote(live.source) : fr.globe.flight.estimateNote}</p>
     </>
   );
 });
@@ -124,11 +210,12 @@ const FlightDetails = memo(function FlightDetails({ flight, nowMs }: { flight: F
 export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClock }: FlightSheetProps) {
   const live = flight.status !== 'cancelled' && flight.status !== 'landed' && flight.status !== 'diverted';
   const nowMs = useNow(now, live);
-  const progress = computeFlightProgress(flight, nowMs);
+  const progress = withLivePosition(flight, computeFlightProgress(flight, nowMs), nowMs);
   const status = flightStatusDisplay(flight);
   const end = flight.divertedTo ?? flight.destination;
   const percent = formatProgressPercent(progress.fraction);
   const cancelled = flight.status === 'cancelled';
+  const positionLabel = progress.live ? fr.globe.flight.live : fr.globe.flight.estimatedPosition;
   return (
     <BottomSheet
       titleId="flight-sheet-title"
@@ -154,7 +241,7 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress.fraction * 100)}
-              aria-valuetext={cancelled ? status.label : `${percent}, ${fr.globe.flight.estimatedPosition}`}
+              aria-valuetext={cancelled ? status.label : `${percent}, ${positionLabel}`}
             >
               <div class="progress-fill" style={{ transform: `scaleX(${progress.fraction})` }} />
             </div>
@@ -166,7 +253,20 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
                 {percent}
               </span>
               {' · '}
-              {fr.globe.flight.estimatedPosition}
+              {progress.live ? (
+                <>
+                  <span class="live-badge" data-testid="flight-live">
+                    <span class="live-dot" aria-hidden="true" />
+                    {fr.globe.flight.live}
+                  </span>
+                  {' · '}
+                  <time class="mono" translate={false} dateTime={progress.live.observedAt}>
+                    {fr.globe.flight.liveUpdated(formatClockTime(Date.parse(progress.live.observedAt)))}
+                  </time>
+                </>
+              ) : (
+                fr.globe.flight.estimatedPosition
+              )}
             </p>
           )}
         </div>

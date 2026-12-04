@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright';
 import { FakeProvider } from '../../src/mock/FakeProvider.ts';
+import { FakeWeather } from '../../src/mock/FakeWeather.ts';
 import { seedFakeFlights } from '../../src/mock/seed.ts';
 import { loadAirports } from '../../src/server/airports.ts';
 import { createApp } from '../../src/server/app.ts';
@@ -39,7 +40,8 @@ interface TestServer {
   close: () => Promise<void>;
 }
 
-export async function startTestServer(seed: boolean): Promise<TestServer> {
+/** `live`: gives AF1234 a provider position observed 2 min ago (fresh) or 15 min ago (stale). */
+export async function startTestServer(seed: boolean, options: { live?: 'fresh' | 'stale' } = {}): Promise<TestServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'flaps-e2e-'));
   const db = openDatabase(dataDir);
   const now = () => NOW_MS;
@@ -51,6 +53,17 @@ export async function startTestServer(seed: boolean): Promise<TestServer> {
 
   if (seed) {
     await seedFakeFlights(repo, airports, new Date(NOW_MS));
+    if (options.live) {
+      const position = {
+        lat: 52.1,
+        lon: -30.4,
+        altitudeFt: 36_000,
+        groundSpeedKt: 485,
+        headingDeg: 282,
+        source: 'fake' as const,
+      };
+      repo.saveLive('fake-af1234', position, NOW_MS - (options.live === 'fresh' ? 2 : 15) * 60_000);
+    }
   }
 
   const userId = randomUUID();
@@ -89,6 +102,7 @@ export async function startTestServer(seed: boolean): Promise<TestServer> {
     repo,
     airports,
     lookup,
+    weather: new FakeWeather(now),
     serveStatic: true,
     now,
   });

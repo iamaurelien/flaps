@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeFlightProgress, formatProgressPercent, type ProgressFlight } from './flightProgress.ts';
+import {
+  computeFlightProgress,
+  formatProgressPercent,
+  type ProgressFlight,
+  withLivePosition,
+} from './flightProgress.ts';
 import { haversineKm } from './geo.ts';
 
 const CDG = { lat: 49.009, lon: 2.5541 };
@@ -175,5 +180,66 @@ describe('formatProgressPercent', () => {
     expect(formatProgressPercent(0.5)).toBe('50\u202F%');
     expect(formatProgressPercent(0.3229)).toBe('32\u202F%');
     expect(formatProgressPercent(1)).toBe('100\u202F%');
+  });
+});
+
+describe('withLivePosition', () => {
+  const NOW = Date.UTC(2026, 5, 15, 15);
+  const base = {
+    scheduledDeparture: '2026-06-15T12:00:00.000Z',
+    scheduledArrival: '2026-06-15T20:00:00.000Z',
+    actualDeparture: '2026-06-15T12:25:00.000Z',
+    actualArrival: null,
+    delayMinutes: 25,
+    status: 'active' as const,
+    origin: { lat: 49.0097, lon: 2.5479 },
+    destination: { lat: 40.6398, lon: -73.7789 },
+    divertedTo: null,
+  };
+  const live = (minutesAgo: number) => ({
+    lat: 52.1,
+    lon: -30.4,
+    altitudeFt: 36000,
+    groundSpeedKt: 480,
+    headingDeg: 281.7,
+    observedAt: new Date(NOW - minutesAgo * 60_000).toISOString(),
+    source: 'adsblol' as const,
+  });
+
+  it('uses the fresh live position, and derives progress from it', () => {
+    const flight = { ...base, live: live(3) };
+    const estimate = computeFlightProgress(flight, NOW);
+    const shown = withLivePosition(flight, estimate, NOW);
+    expect(shown.live).toEqual(flight.live);
+    expect(shown.position).toEqual([-30.4, 52.1]);
+    expect(shown.headingDeg).toBe(281.7);
+    expect(shown.phase).toBe('airborne');
+    expect(shown.fraction).toBeGreaterThan(0.3);
+    expect(shown.fraction).toBeLessThan(0.7);
+    expect(shown.flownKm + shown.remainingKm).toBeGreaterThan(shown.totalKm * 0.99);
+  });
+
+  it('shows a live position even when the schedule says the flight is over', () => {
+    const late = { ...base, live: live(1), scheduledArrival: '2026-06-15T14:00:00.000Z' };
+    const estimate = computeFlightProgress(late, NOW);
+    expect(estimate.phase).toBe('after');
+    expect(withLivePosition(late, estimate, NOW).phase).toBe('airborne');
+  });
+
+  it('falls back to the untouched estimate when stale, missing, or the flight is not active', () => {
+    for (const flight of [
+      { ...base, live: live(11) },
+      { ...base, live: null },
+      base,
+      { ...base, live: live(1), status: 'landed' as const },
+    ]) {
+      const estimate = computeFlightProgress(flight, NOW);
+      expect(withLivePosition(flight, estimate, NOW)).toEqual({ ...estimate, live: null });
+    }
+  });
+
+  it('handles a live point at the origin without dividing by zero', () => {
+    const flight = { ...base, live: { ...live(1), lat: base.origin.lat, lon: base.origin.lon } };
+    expect(withLivePosition(flight, computeFlightProgress(flight, NOW), NOW).fraction).toBeCloseTo(0, 5);
   });
 });

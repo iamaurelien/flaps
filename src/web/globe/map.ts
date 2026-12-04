@@ -23,7 +23,8 @@ export interface GlobeCallbacks {
 }
 
 export interface GlobeController {
-  setFlights: (list: FlightList) => void;
+  /** `refit: false` keeps the camera where the user left it (background refresh of live positions). */
+  setFlights: (list: FlightList, options?: { refit?: boolean }) => void;
   selectFlight: (flightId: string | null) => void;
   flyToFlight: (flightIdOrNumber: string, durationMs?: number) => boolean;
   destroy: () => void;
@@ -54,6 +55,8 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   let contextLost = false;
   let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingFlights: FlightList | null = null;
+  /** Sticky until a fit is applied: a refresh without refit must not cancel the one still due. */
+  let refitDue = false;
   let flightById = new Map<string, Flight>();
   let lastArcsData: { type: 'FeatureCollection'; features: ArcFeature[] } = { type: 'FeatureCollection', features: [] };
   let applyGen = 0;
@@ -124,10 +127,12 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
     lastArcsData = { type: 'FeatureCollection', features };
     setArcsData(map, lastArcsData);
     setAirportsData(map, buildAirportsFeatureCollection(list));
+    if (!refitDue) return endSlice();
     if (!(await next())) return;
     const plan = planFitFlights(map, list);
     if (!(await next())) return;
     applyFitPlan(map, plan);
+    refitDue = false;
     endSlice();
   };
 
@@ -239,8 +244,9 @@ export function mountGlobe(container: HTMLElement, callbacks: GlobeCallbacks): G
   (container as unknown as Record<string, unknown>).__flapsGlobe = handle;
 
   return {
-    setFlights: (list) => {
+    setFlights: (list, options) => {
       if (destroyed) return;
+      refitDue ||= options?.refit ?? true;
       if (loaded) void applyFlights(list);
       else pendingFlights = list;
     },

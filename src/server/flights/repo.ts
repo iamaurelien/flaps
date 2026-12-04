@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { AirportRef, Flight, FlightStatus, Trip } from '../../shared/flights.ts';
+import type { AirportRef, Flight, FlightStatus, LivePosition, Trip } from '../../shared/flights.ts';
 import { haversineKm } from '../../shared/geo.ts';
 import type { DayOffset } from '../../shared/time.ts';
 import { calendarDayOffset, localDate } from '../../shared/time.ts';
+import { WINDOW_AFTER_MS, WINDOW_BEFORE_MS } from '../../shared/tracking.ts';
+import type { ProviderName } from '../../shared/types.ts';
 import type { AirportIndex } from '../airports.ts';
 
 export interface NewFlight {
@@ -47,6 +49,34 @@ type FlightRow = {
   source: Flight['source'];
 };
 
+type LiveRow = {
+  flight_id: string;
+  observed_at: number;
+  lat: number;
+  lon: number;
+  altitude_ft: number;
+  ground_speed_kt: number;
+  heading_deg: number;
+  source: ProviderName;
+};
+
+export interface TrackingPatch {
+  status?: FlightStatus;
+  actualDep?: number;
+  actualArr?: number;
+  delayMin?: number;
+}
+
+const toLive = (r: LiveRow): LivePosition => ({
+  lat: r.lat,
+  lon: r.lon,
+  altitudeFt: r.altitude_ft,
+  groundSpeedKt: r.ground_speed_kt,
+  headingDeg: r.heading_deg,
+  observedAt: new Date(r.observed_at).toISOString(),
+  source: r.source,
+});
+
 export class DuplicateFlightError extends Error {
   override name = 'DuplicateFlightError';
 }
@@ -73,7 +103,7 @@ export class FlightRepo {
     );
   }
 
-  #toFlight(row: FlightRow): Flight {
+  #toFlight(row: FlightRow, live: LivePosition | null): Flight {
     const origin = this.#ref(row.origin, row.origin_tz);
     const destination = this.#ref(row.destination, row.destination_tz);
     const divertedTo = row.diverted_to ? this.#ref(row.diverted_to, row.destination_tz) : null;
@@ -96,16 +126,71 @@ export class FlightRepo {
       source: row.source,
       distanceKm: Math.round(haversineKm(origin.lat, origin.lon, travelled.lat, travelled.lon) * 10) / 10,
       arrivalDayOffset: calendarDayOffset(row.flight_date, localDate(row.sched_arr, destination.tz)) as DayOffset,
+      live,
     };
   }
 
+  #withLive(rows: FlightRow[]): Flight[] {
+    const live = new Map(
+      (this.#db.prepare('SELECT * FROM flight_live').all() as LiveRow[]).map((r) => [r.flight_id, toLive(r)]),
+    );
+    return rows.map((r) => this.#toFlight(r, live.get(r.id) ?? null));
+  }
+
   list(): Flight[] {
-    return (this.#db.prepare(`${SELECT} ORDER BY sched_dep`).all() as FlightRow[]).map((r) => this.#toFlight(r));
+    return this.#withLive(this.#db.prepare(`${SELECT} ORDER BY sched_dep`).all() as FlightRow[]);
   }
 
   get(id: string): Flight | null {
     const row = this.#db.prepare(`${SELECT} WHERE id = ?`).get(id) as FlightRow | undefined;
-    return row ? this.#toFlight(row) : null;
+    if (!row) return null;
+    const live = this.#db.prepare('SELECT * FROM flight_live WHERE flight_id = ?').get(id) as LiveRow | undefined;
+    return this.#toFlight(row, live ? toLive(live) : null);
+  }
+
+  /** Flights the tracker looks at: unfinished, past the start of their window; an active flight stays until it is closed out. */
+  listTrackable(nowMs: number): Flight[] {
+    return this.#withLive(
+      this.#db
+        .prepare(
+          `${SELECT} WHERE status IN ('scheduled', 'active') AND sched_dep - ? <= ?
+           AND (status = 'active' OR sched_arr + MAX(delay_min, 0) * 60000 + ? >= ?) ORDER BY sched_dep`,
+        )
+        .all(WINDOW_BEFORE_MS, nowMs, WINDOW_AFTER_MS, nowMs) as FlightRow[],
+    );
+  }
+
+  saveLive(id: string, p: Omit<LivePosition, 'observedAt'>, observedAt: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO flight_live (flight_id, observed_at, lat, lon, altitude_ft, ground_speed_kt, heading_deg, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(flight_id) DO UPDATE SET observed_at = excluded.observed_at, lat = excluded.lat,
+           lon = excluded.lon, altitude_ft = excluded.altitude_ft, ground_speed_kt = excluded.ground_speed_kt,
+           heading_deg = excluded.heading_deg, source = excluded.source`,
+      )
+      .run(id, observedAt, p.lat, p.lon, Math.round(p.altitudeFt), Math.round(p.groundSpeedKt), p.headingDeg, p.source);
+  }
+
+  clearLive(id: string): void {
+    this.#db.prepare('DELETE FROM flight_live WHERE flight_id = ?').run(id);
+  }
+
+  /** Writes what the tracker learned (status, actual times, delay); fields left undefined are kept. */
+  applyTracking(id: string, patch: TrackingPatch): void {
+    this.#db
+      .prepare(
+        `UPDATE flights SET status = COALESCE(?, status), actual_dep = COALESCE(?, actual_dep),
+           actual_arr = COALESCE(?, actual_arr), delay_min = COALESCE(?, delay_min), updated_at = ? WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? null,
+        patch.actualDep ?? null,
+        patch.actualArr ?? null,
+        patch.delayMin ?? null,
+        this.#now(),
+        id,
+      );
   }
 
   /** Returns null when `ifAbsent` and the (number, date, origin) identity already exists. */

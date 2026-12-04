@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/server';
+import { vi } from 'vitest';
 import { FakeProvider } from '../src/mock/FakeProvider.ts';
+import { FakeWeather } from '../src/mock/FakeWeather.ts';
 import { loadAirports } from '../src/server/airports.ts';
 import { createApp } from '../src/server/app.ts';
 import { sessionCookieName } from '../src/server/auth/routes.ts';
@@ -15,6 +18,7 @@ import { FlightRepo } from '../src/server/flights/repo.ts';
 import type { Logger } from '../src/server/logger.ts';
 import { FakeLookup } from '../src/server/lookup/fake.ts';
 import type { FlightLookup } from '../src/server/lookup/types.ts';
+import type { WeatherService } from '../src/server/weather/types.ts';
 
 export const ORIGIN = 'http://localhost:5173';
 export const NOW_MS = Date.UTC(2026, 5, 15, 12, 0, 0);
@@ -63,6 +67,8 @@ export interface TestEnvOverrides {
   dataDir?: string;
   /** Replaces the default FakeLookup (e.g. with `unavailableLookup`). */
   lookup?: FlightLookup;
+  /** Replaces the default FakeWeather. */
+  weather?: WeatherService;
 }
 
 export function buildTestEnv(overrides: TestEnvOverrides = {}) {
@@ -91,6 +97,7 @@ export function buildTestEnv(overrides: TestEnvOverrides = {}) {
     repo,
     airports,
     lookup,
+    weather: overrides.weather ?? new FakeWeather(now),
     serveStatic: false,
     now,
     ...(overrides.authRateLimitMax !== undefined ? { authRateLimitMax: overrides.authRateLimitMax } : {}),
@@ -132,4 +139,44 @@ export function extractCookie(res: Response): string {
   const pair = setCookie.split(';')[0];
   if (!pair) throw new Error('expected cookie key=value');
   return pair;
+}
+
+/** Outbound URL templates documented in docs/PROVIDERS.md (`https://host/path/{param}` between backticks). */
+export function documentedUrlTemplates(): string[] {
+  const doc = readFileSync(new URL('../docs/PROVIDERS.md', import.meta.url), 'utf8');
+  const section = doc.split('## Server allowlist')[1]?.split('\n## ')[0] ?? '';
+  return [...section.matchAll(/`(https:\/\/[^`\s]+)`/g)].map((m) => m[1] ?? '');
+}
+
+export function documentedUrlPatterns(): RegExp[] {
+  return documentedUrlTemplates().map((template) => {
+    const escaped = template.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+    return new RegExp(`^${escaped.replace(/\{[A-Za-z]+\}/g, '[A-Za-z0-9,]+')}$`);
+  });
+}
+
+export interface FetchTrap {
+  /** Every URL requested, with the injected clock at that moment. */
+  calls: Array<{ url: string; at: number }>;
+  /** URLs absent from docs/PROVIDERS.md: must stay empty (the code under test may swallow the thrown error). */
+  violations: string[];
+}
+
+/** Replaces the global fetch: undocumented URLs are recorded and rejected, the others get `respond`. */
+export function trapFetch(
+  respond: (url: URL) => Response | Promise<Response>,
+  clock: () => number = Date.now,
+): FetchTrap {
+  const patterns = documentedUrlPatterns();
+  const trap: FetchTrap = { calls: [], violations: [] };
+  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!patterns.some((re) => re.test(url))) {
+      trap.violations.push(url);
+      throw new Error(`undocumented outbound URL: ${url}`);
+    }
+    trap.calls.push({ url, at: clock() });
+    return respond(new URL(url));
+  });
+  return trap;
 }

@@ -28,6 +28,7 @@ function flight(id: string, o: AirportRef, d: AirportRef, status: Flight['status
     source: 'fake',
     distanceKm: 500,
     arrivalDayOffset: 0,
+    live: null,
   };
 }
 

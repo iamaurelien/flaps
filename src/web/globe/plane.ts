@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { Marker } from 'maplibre-gl';
-import { computeFlightProgress, type FlightProgress } from '../../shared/flightProgress.ts';
+import { computeFlightProgress, type FlightProgress, withLivePosition } from '../../shared/flightProgress.ts';
 import type { Flight, FlightList } from '../../shared/flights.ts';
 import { fr } from '../../shared/i18n/fr.ts';
 
@@ -28,6 +28,8 @@ export interface PlaneController {
 
 interface PlaneEntry {
   progress: FlightProgress;
+  /** Whether the marker shows a provider position (labelled "en direct") rather than the estimate. */
+  live: boolean;
   marker: Marker;
   icon: SVGSVGElement;
   correction: number;
@@ -63,8 +65,13 @@ export function screenNorthAngle(map: MapLibreMap, lon: number, lat: number): nu
   return (Math.atan2(dx, -dy) * 180) / Math.PI + map.getBearing();
 }
 
+/** Estimated progress, replaced by the provider's position while it is fresh. */
+const progressOf = (flight: Flight, nowMs: number) =>
+  withLivePosition(flight, computeFlightProgress(flight, nowMs), nowMs);
+
 /**
- * DOM marker for each airborne flight, placed at its estimated position (no live data before J4).
+ * DOM marker for each airborne flight, placed at its live position when the provider has a fresh one,
+ * otherwise at its position estimated from the schedule.
  * The marker is a real `<button>`: keyboard reachable, and it opens the flight sheet.
  */
 export function createPlaneController(
@@ -112,24 +119,24 @@ export function createPlaneController(
   const refresh = () => {
     if (!list) return;
     const nowMs = now();
-    const live = new Map<string, { flight: Flight; progress: FlightProgress }>();
+    const live = new Map<string, { flight: Flight; progress: FlightProgress; isLive: boolean }>();
     for (const flight of list.upcoming) {
       if (flight.status !== 'active') continue;
-      const progress = computeFlightProgress(flight, nowMs);
-      if (progress.phase === 'airborne') live.set(flight.id, { flight, progress });
+      const progress = progressOf(flight, nowMs);
+      if (progress.phase === 'airborne') live.set(flight.id, { flight, progress, isLive: progress.live !== null });
     }
     for (const [id, plane] of planes) {
       if (live.has(id)) continue;
       plane.marker.remove();
       planes.delete(id);
     }
-    for (const [id, { flight, progress }] of live) {
+    for (const [id, { flight, progress, isLive }] of live) {
       let plane = planes.get(id);
       if (!plane) {
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'globe-plane';
-        el.setAttribute('aria-label', fr.globe.planeLabel(flight.flightNumber));
+        el.setAttribute('aria-label', fr.globe.planeLabel(flight.flightNumber, isLive));
         el.dataset.flightId = id;
         const icon = buildIcon();
         el.append(icon);
@@ -140,10 +147,14 @@ export function createPlaneController(
         const marker = new Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' })
           .setLngLat(progress.position as [number, number])
           .addTo(map);
-        plane = { progress, marker, icon, correction: 0 };
+        plane = { progress, live: isLive, marker, icon, correction: 0 };
         planes.set(id, plane);
       }
       plane.progress = progress;
+      if (plane.live !== isLive) {
+        plane.live = isLive;
+        plane.marker.getElement().setAttribute('aria-label', fr.globe.planeLabel(flight.flightNumber, isLive));
+      }
       // Position and heading change by a fraction of a degree per 30 s tick: skip no-op marker updates.
       const [lon, lat] = progress.position;
       const at = plane.marker.getLngLat();
@@ -152,9 +163,9 @@ export function createPlaneController(
         plane.marker.setRotation(progress.headingDeg);
     }
     setListening(planes.size > 0);
-    // Tick while an `active` flight has not landed yet (estimated), so a plane appears at take-off and disappears at
+    // Tick while an `active` flight has not landed yet (estimated or live), so a plane appears at take-off and disappears at
     // landing; no ticker once every active flight is past its arrival.
-    setTicking(list.upcoming.some((f) => f.status === 'active' && computeFlightProgress(f, nowMs).phase !== 'after'));
+    setTicking(list.upcoming.some((f) => f.status === 'active' && progressOf(f, nowMs).phase !== 'after'));
     syncCorrection();
   };
 

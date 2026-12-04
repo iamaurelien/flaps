@@ -8,11 +8,33 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
 
 ## Server allowlist
 
-- `api.adsbdb.com` — flight route suggestion for `GET /api/lookup/flight` when `FLAPS_PROVIDER` is not
-  `fake`: server-side GET of https://api.adsbdb.com/v0/callsign/{IATA} with a 5 s timeout, a generic
-  `User-Agent` (`Flaps/<version> (self-hosted)`), a SQLite cache (7 days for 200, 24 h for 404) and a
+- `api.adsbdb.com` — flight route suggestion for `GET /api/lookup/flight`, and ICAO callsign of a flight number
+  for the tracker (J4, same cached lookup), when `FLAPS_PROVIDER` is not `fake`: server-side GET of `https://api.adsbdb.com/v0/callsign/{flightNumber}` with a 5 s timeout, a generic
+  `User-Agent` (`Flaps/<version> (self-hosted)`), a SQLite cache (7 days for 200, 24 h for 404; key `adsbdb:v2:` since J4, the cached route carries the callsign) and a
   persistent quota of 400 requests per UTC day checked before every call. The result is only a
   suggestion: the user confirms origin and destination before saving the flight.
+
+- `api.adsb.lol` — live position of a tracked flight when `FLAPS_PROVIDER=adsblol` (ADS-B community feed,
+  ODbL, no key): server-side GET of `https://api.adsb.lol/v2/callsign/{callsign}` with the ICAO callsign
+  (e.g. `AFR1234`, validated against `^[A-Z0-9]{3,8}$`), a 5 s timeout, a response capped at 256 KiB, the same
+  generic `User-Agent`, and a persistent quota of 400 requests per UTC day (counter `adsblol`, checked before
+  every call). Only the tracker calls it, and only for a flight inside its tracking window: from 60 min before
+  the scheduled departure to 120 min after the (delayed) scheduled arrival, never after a landing. Interval per
+  flight: 240 s in the air, 300 s on the ground (floor 120 s), doubled after each failure up to 30 min. When the
+  quota is spent the tracker waits for the next UTC day and the app keeps showing the schedule-based estimate.
+  Per-flight timers and failure counters live in memory only: after a restart the tracker sends nothing for
+  120 s, so two requests for the same flight are never closer than 120 s, but the backoff restarts from zero.
+  The last position is kept in SQLite (`flight_live`). Attribution: adsb.lol, ODbL (credit in Settings).
+
+- `aviationweather.gov` — NOAA Aviation Weather Center METARs (US government data, public domain, no key),
+  proxied by the server because the API sends no CORS headers: GET of
+  `https://aviationweather.gov/api/data/metar?ids={icaos}&format=json&hours=3` with up to 4 ICAO codes per
+  request, a 5 s timeout, a response capped at 256 KiB and the same generic `User-Agent`. Called only when a
+  flight sheet asks for the weather of its airports (`GET /api/weather?airports=CDG,JFK`, session required,
+  60 requests per 5 minutes), never when `FLAPS_PROVIDER=fake` (deterministic fake weather instead). Cache in
+  SQLite: 10 min per airport (an airport without report is cached 10 min too, a failure 1 min). Own persistent
+  quota: counter `noaa`, 400 requests per UTC day. When the service is unavailable or the quota is spent the
+  sheet simply shows no weather. Only the METAR is fetched; TAF is not used yet. Credit: NOAA (Settings).
 
 ## Browser allowlist
 
@@ -25,11 +47,6 @@ tests trap the global `fetch` so that any unexpected network call fails the suit
   headers; the Service Worker bypasses cross-origin tile requests and never stores them in Cache Storage.
   Chromium may send NEL (Network Error Logging / `Report-To`) failure reports to the CDN (Cloudflare)
   outside CSP control; Safari does not implement NEL.
-
-## Planned (J4, not yet allowed)
-
-- adsb.lol (J4, ODbL) — primary ADS-B feed (`FLAPS_PROVIDER=adsblol`)
-- aviationweather.gov (J4, NOAA) — METAR/TAF via the server proxy
 
 ## Manual data generation (never in CI, never at runtime)
 

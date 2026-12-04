@@ -7,6 +7,7 @@ export type {
   Flight,
   FlightInput,
   FlightList,
+  LivePosition,
   RouteLookup,
   Trip,
 } from './flights.ts';

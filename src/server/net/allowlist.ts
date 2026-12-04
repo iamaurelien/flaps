@@ -1,5 +1,5 @@
 /** Every runtime outbound host. `test/network.test.ts` fails if docs/PROVIDERS.md and this list diverge. */
-export const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['api.adsbdb.com']);
+export const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['api.adsb.lol', 'api.adsbdb.com', 'aviationweather.gov']);
 
 export class NetworkAllowlistError extends Error {
   override name = 'NetworkAllowlistError';
