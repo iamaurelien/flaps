@@ -382,4 +382,51 @@ describe('the 12 seeded flights', () => {
     expect(await seedFakeFlights(repo, airports, new Date(NOW_MS))).toBe(0);
     expect((db.prepare('SELECT COUNT(*) AS n FROM flights').get() as { n: number }).n).toBe(12);
   });
+
+  it('persists optional gate, terminal and aircraft metadata and auto-fills aircraft from lookup cache', async () => {
+    const { app, db, store } = buildTestEnv();
+    const cookie = createSessionCookie(db, store);
+    // Explicit metadata persisted & normalized
+    const res = await app.request(
+      post(
+        '/api/flights',
+        {
+          ...AF1234,
+          flightNumber: 'LH901',
+          departureTerminal: ' 2e ',
+          departureGate: ' k42 ',
+          arrivalTerminal: '1',
+          arrivalGate: 'b24',
+          aircraftType: 'Airbus A350-900',
+          registration: 'f-htya',
+        },
+        cookie,
+      ),
+    );
+    expect(res.status).toBe(201);
+    const created = await json<Flight>(res);
+    expect(created).toMatchObject({
+      departureTerminal: '2E',
+      departureGate: 'K42',
+      arrivalTerminal: '1',
+      arrivalGate: 'B24',
+      aircraftType: 'Airbus A350-900',
+      registration: 'F-HTYA',
+    });
+
+    // Lookup auto-fills aircraftType & registration when omitted on POST /api/flights
+    const autoRes = await app.request(post('/api/flights', AF1234, cookie));
+    expect(autoRes.status).toBe(201);
+    const autoFlight = await json<Flight>(autoRes);
+    expect(autoFlight.aircraftType).toBe('Airbus A350-900');
+    expect(autoFlight.registration).toBe('F-HTYA');
+    expect(autoFlight.departureGate).toBeNull();
+
+    // Invalid metadata rejected with 400
+    const badRes = await app.request(
+      post('/api/flights', { ...AF1234, flightNumber: 'BA902', departureGate: 'G'.repeat(17) }, cookie),
+    );
+    expect(badRes.status).toBe(400);
+    expect(await json(badRes)).toEqual({ error: 'invalid_input', fields: { departureGate: 'invalid' } });
+  });
 });

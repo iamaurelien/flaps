@@ -5,8 +5,12 @@ export type {
   AirportRef,
   DayOffset,
   Flight,
+  FlightCardState,
   FlightInput,
   FlightList,
+  FlightTimelineStage,
+  FlightTimelineStatus,
+  FlightTimelineStep,
   LivePosition,
   RouteLookup,
   Trip,
@@ -36,6 +40,12 @@ export interface FlightRecord {
   delayMinutes: number;
   status: FlightStatus;
   position?: FlightPosition;
+  departureTerminal?: string;
+  departureGate?: string;
+  arrivalTerminal?: string;
+  arrivalGate?: string;
+  aircraftType?: string;
+  registration?: string;
 }
 
 export interface AuthStatus {

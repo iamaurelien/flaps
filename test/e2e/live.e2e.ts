@@ -79,10 +79,15 @@ async function main(): Promise<void> {
 
       await page.locator('.bottom-sheet-handle').click();
       await page.waitForSelector('.bottom-sheet[data-snap="open"]');
+      assert.equal(await page.locator('.flight-timeline-step').count(), 5, 'five-step flight timeline rendered');
       const sheet = (await page.locator('.bottom-sheet').textContent()) ?? '';
       assert.match(sheet, /36\s000 ft/u);
       assert.match(sheet, /485 kt/);
       assert.match(sheet, /Retard \+25 min/);
+      assert.match(sheet, /Airbus A350-900/);
+      assert.match(sheet, /F-HTYA/);
+      assert.match(sheet, /Terminal 2E/);
+      assert.match(sheet, /Porte K42/);
       assert.match(sheet, /Position simulée par le fournisseur de démonstration/);
       assert.ok(!sheet.includes('adsb.lol'), 'the fake provider is never presented as ADS-B');
       await page.waitForSelector('[data-testid="flight-weather"] li');

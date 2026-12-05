@@ -19,6 +19,12 @@ interface Fixture {
   arrDelay?: number;
   divertedTo?: string;
   position?: FlightPosition;
+  departureTerminal?: string;
+  departureGate?: string;
+  arrivalTerminal?: string;
+  arrivalGate?: string;
+  aircraftType?: string;
+  registration?: string;
 }
 
 // Local times below are checked by test/flights.test.ts (e.g. AF1234 leaves CDG 11:00 and lands JFK 13:00).
@@ -33,6 +39,12 @@ const FIXTURES: readonly Fixture[] = [
     status: 'active',
     delay: 25,
     position: { lat: 49.42, lon: -32.15, altitudeFt: 36000, groundSpeedKt: 485, headingDeg: 282 },
+    departureTerminal: '2E',
+    departureGate: 'K42',
+    arrivalTerminal: '1',
+    arrivalGate: 'B24',
+    aircraftType: 'Airbus A350-900',
+    registration: 'F-HTYA',
   },
   {
     number: 'LH400',
@@ -42,6 +54,12 @@ const FIXTURES: readonly Fixture[] = [
     depOffset: 120,
     duration: 510,
     status: 'scheduled',
+    departureTerminal: '1',
+    departureGate: 'Z58',
+    arrivalTerminal: '1',
+    arrivalGate: '4',
+    aircraftType: 'Boeing 747-8i',
+    registration: 'D-ABYA',
   },
   {
     number: 'BA303',
@@ -52,6 +70,12 @@ const FIXTURES: readonly Fixture[] = [
     duration: 75,
     status: 'landed',
     delay: 3,
+    departureTerminal: '2A',
+    departureGate: 'C35',
+    arrivalTerminal: '5',
+    arrivalGate: 'A10',
+    aircraftType: 'Airbus A320neo',
+    registration: 'G-TTNA',
   },
   {
     number: 'UA57',
@@ -61,6 +85,11 @@ const FIXTURES: readonly Fixture[] = [
     depOffset: 600,
     duration: 455,
     status: 'scheduled',
+    departureTerminal: 'C',
+    departureGate: 'C124',
+    arrivalTerminal: '1',
+    aircraftType: 'Boeing 787-10',
+    registration: 'N12003',
   },
   {
     number: 'AF1680',
@@ -70,6 +99,8 @@ const FIXTURES: readonly Fixture[] = [
     depOffset: 1440,
     duration: 155,
     status: 'scheduled',
+    departureTerminal: '2F',
+    aircraftType: 'Airbus A220-300',
   },
   {
     number: 'AF6204',
@@ -128,6 +159,10 @@ const FIXTURES: readonly Fixture[] = [
     depOffset: -4125,
     duration: 840,
     status: 'landed',
+    departureTerminal: '3',
+    arrivalTerminal: '2',
+    aircraftType: 'Airbus A380-800',
+    registration: '9V-SKW',
   },
   {
     number: 'QF9',
@@ -180,6 +215,12 @@ export class FakeProvider implements FlightProvider {
         delayMinutes: f.delay ?? 0,
         status: f.status,
         ...(f.position ? { position: f.position } : {}),
+        ...(f.departureTerminal ? { departureTerminal: f.departureTerminal } : {}),
+        ...(f.departureGate ? { departureGate: f.departureGate } : {}),
+        ...(f.arrivalTerminal ? { arrivalTerminal: f.arrivalTerminal } : {}),
+        ...(f.arrivalGate ? { arrivalGate: f.arrivalGate } : {}),
+        ...(f.aircraftType ? { aircraftType: f.aircraftType } : {}),
+        ...(f.registration ? { registration: f.registration } : {}),
       };
     });
   }

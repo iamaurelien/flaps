@@ -1,12 +1,13 @@
 import { memo } from 'preact/compat';
 import { useEffect, useState } from 'preact/hooks';
 import { computeFlightProgress, formatProgressPercent, withLivePosition } from '../../shared/flightProgress.ts';
-import type { Flight } from '../../shared/flights.ts';
+import { computeFlightTimeline, type Flight } from '../../shared/flights.ts';
 import type { Locale, Messages } from '../../shared/i18n/index.ts';
 import type { SheetSnap } from '../../shared/sheetSnap.ts';
 import type { WeatherByAirport } from '../../shared/weather.ts';
 import { getJson } from '../api.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
+import { FlightPlaneIcon } from '../components/Icons.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import {
   flightStatusDisplay,
@@ -104,8 +105,12 @@ function WeatherBlock({ flight, locale, m }: { flight: Flight; locale: Locale; m
   });
   if (rows.length === 0) return null;
   return (
-    <section class="flight-sheet-weather" aria-label={m.globe.weather.title} data-testid="flight-weather">
-      <h3 class="flight-sheet-weather-title">{m.globe.weather.title}</h3>
+    <section
+      class="flight-sheet-card flight-sheet-weather"
+      aria-label={m.globe.weather.title}
+      data-testid="flight-weather"
+    >
+      <h3 class="flight-sheet-card-title">{m.globe.weather.title}</h3>
       <ul class="flight-sheet-weather-list">
         {rows.map(({ iata, obs }) => (
           <li key={iata}>
@@ -141,6 +146,13 @@ const FlightDetails = memo(function FlightDetails({
   const end = flight.divertedTo ?? flight.destination;
   const offsetText = formatDayOffsetBadge(flight.arrivalDayOffset);
   const cancelled = flight.status === 'cancelled';
+  const timeline = computeFlightTimeline(flight, progress);
+
+  const depEffective = timeAt(progress.departureMs, flight.origin.tz);
+  const depScheduled = formatFlightTime(flight.scheduledDeparture, flight.origin.tz);
+  const arrEffective = timeAt(progress.arrivalMs, end.tz);
+  const arrScheduled = formatFlightTime(flight.scheduledArrival, end.tz);
+
   const distanceLine =
     progress.phase === 'airborne'
       ? m.globe.flight.distanceFlown(
@@ -148,27 +160,65 @@ const FlightDetails = memo(function FlightDetails({
           formatDistanceKm(progress.remainingKm, locale),
         )
       : m.globe.flight.distanceTotal(formatDistanceKm(progress.totalKm, locale));
+
+  const hasAircraftCard = Boolean(flight.aircraftType || flight.registration || live);
+
   return (
-    <>
-      <dl class="flight-sheet-grid">
+    <div class="flight-sheet-sections">
+      <section class="flight-sheet-card flight-timeline-card" aria-label={m.globe.flight.timelineLabel}>
+        <ol class="flight-timeline">
+          {timeline.map((step) => (
+            <li
+              key={step.stage}
+              class={`flight-timeline-step flight-timeline-step--${step.state}`}
+              aria-current={step.state === 'current' ? 'step' : undefined}
+            >
+              <span class="flight-timeline-node" aria-hidden="true">
+                <span class="flight-timeline-dot" />
+              </span>
+              <span class="flight-timeline-label">{m.globe.flight.timeline[step.stage]}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <dl class="flight-sheet-card flight-sheet-grid">
         <div class="flight-sheet-leg">
           <dt>{m.globe.flight.departure}</dt>
           <dd>
             <SplitFlap value={flight.origin.iata} length={3} size="md" label={flight.origin.iata} />
             <span class="flight-sheet-time mono" translate={false}>
-              {timeAt(progress.departureMs, flight.origin.tz)}
+              {depEffective}
             </span>
+            {depEffective !== depScheduled && (
+              <span class="flight-sheet-sched mono">{m.globe.flight.scheduledTime(depScheduled)}</span>
+            )}
             <span class="flight-sheet-place">
               {flight.origin.city} · {offsetAt(progress.departureMs, flight.origin.tz)}
             </span>
+            {(flight.departureTerminal || flight.departureGate) && (
+              <span class="flight-leg-meta mono">
+                {flight.departureTerminal && (
+                  <span class="flight-leg-chip">
+                    {m.globe.flight.terminal} {flight.departureTerminal}
+                  </span>
+                )}
+                {flight.departureGate && (
+                  <span class="flight-leg-chip">
+                    {m.globe.flight.gate} {flight.departureGate}
+                  </span>
+                )}
+              </span>
+            )}
           </dd>
         </div>
+
         <div class="flight-sheet-leg">
           <dt>{m.globe.flight.arrival}</dt>
           <dd>
             <SplitFlap value={end.iata} length={3} size="md" label={end.iata} />
             <span class="flight-sheet-time mono" translate={false}>
-              {timeAt(progress.arrivalMs, end.tz)}
+              {arrEffective}
               {offsetText && (
                 <sup class="day-offset">
                   <span aria-hidden="true">{offsetText}</span>
@@ -176,14 +226,32 @@ const FlightDetails = memo(function FlightDetails({
                 </sup>
               )}
             </span>
+            {arrEffective !== arrScheduled && (
+              <span class="flight-sheet-sched mono">{m.globe.flight.scheduledTime(arrScheduled)}</span>
+            )}
             <span class="flight-sheet-place">
               {end.city} · {offsetAt(progress.arrivalMs, end.tz)}
             </span>
+            {(flight.arrivalTerminal || flight.arrivalGate) && (
+              <span class="flight-leg-meta mono">
+                {flight.arrivalTerminal && (
+                  <span class="flight-leg-chip">
+                    {m.globe.flight.terminal} {flight.arrivalTerminal}
+                  </span>
+                )}
+                {flight.arrivalGate && (
+                  <span class="flight-leg-chip">
+                    {m.globe.flight.gate} {flight.arrivalGate}
+                  </span>
+                )}
+              </span>
+            )}
           </dd>
         </div>
       </dl>
+
       {!cancelled && (
-        <dl class="flight-sheet-facts">
+        <dl class="flight-sheet-card flight-sheet-facts">
           <div>
             <dt>{m.globe.flight.distance}</dt>
             <dd class="mono" translate={false}>
@@ -196,22 +264,6 @@ const FlightDetails = memo(function FlightDetails({
               {timeLeftLabel(progress.phase, progress.arrivalMs, nowMs, locale, m)}
             </dd>
           </div>
-          {live && (
-            <>
-              <div>
-                <dt>{m.globe.flight.altitude}</dt>
-                <dd class="mono" translate={false}>
-                  {formatAltitudeFt(live.altitudeFt, locale)}
-                </dd>
-              </div>
-              <div>
-                <dt>{m.globe.flight.groundSpeed}</dt>
-                <dd class="mono" translate={false}>
-                  {formatSpeedKt(live.groundSpeedKt, locale)}
-                </dd>
-              </div>
-            </>
-          )}
           {tracked && (
             <div>
               <dt>{flight.status === 'landed' ? m.globe.flight.delayFinal : m.globe.flight.delayEstimated}</dt>
@@ -222,9 +274,48 @@ const FlightDetails = memo(function FlightDetails({
           )}
         </dl>
       )}
+
+      {hasAircraftCard && (
+        <section class="flight-sheet-card flight-aircraft-card" aria-label={m.globe.flight.aircraftTitle}>
+          <h3 class="flight-sheet-card-title">{m.globe.flight.aircraftTitle}</h3>
+          <dl class="flight-aircraft-grid">
+            {flight.aircraftType && (
+              <div>
+                <dt>{m.globe.flight.aircraftType}</dt>
+                <dd translate={false}>{flight.aircraftType}</dd>
+              </div>
+            )}
+            {flight.registration && (
+              <div>
+                <dt>{m.globe.flight.registration}</dt>
+                <dd class="mono" translate={false}>
+                  {flight.registration}
+                </dd>
+              </div>
+            )}
+            {live && (
+              <>
+                <div>
+                  <dt>{m.globe.flight.altitude}</dt>
+                  <dd class="mono" translate={false}>
+                    {formatAltitudeFt(live.altitudeFt, locale)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{m.globe.flight.groundSpeed}</dt>
+                  <dd class="mono" translate={false}>
+                    {formatSpeedKt(live.groundSpeedKt, locale)}
+                  </dd>
+                </div>
+              </>
+            )}
+          </dl>
+        </section>
+      )}
+
       <WeatherBlock flight={flight} locale={locale} m={m} />
       <p class="body-muted flight-sheet-note">{live ? liveNote(live.source, locale) : m.globe.flight.estimateNote}</p>
-    </>
+    </div>
   );
 });
 
@@ -238,6 +329,9 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
   const percent = formatProgressPercent(progress.fraction, locale);
   const cancelled = flight.status === 'cancelled';
   const positionLabel = progress.live ? m.globe.flight.live : m.globe.flight.estimatedPosition;
+  const clampedFraction = Math.min(1, Math.max(0, progress.fraction));
+  const remainingHero = timeLeftLabel(progress.phase, progress.arrivalMs, nowMs, locale, m);
+
   return (
     <BottomSheet
       titleId="flight-sheet-title"
@@ -254,20 +348,38 @@ export function FlightSheet({ flight, snap, onSnapChange, onClose, now = wallClo
       }
       preview={
         <div class="flight-sheet-preview" data-progress={progress.fraction.toFixed(4)}>
-          <div class="flight-sheet-route mono" translate={false}>
-            <span>{flight.origin.iata}</span>
-            <div
-              class="progress"
-              role="progressbar"
-              aria-label={m.globe.flight.progressLabel}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(progress.fraction * 100)}
-              aria-valuetext={cancelled ? status.label : `${percent}, ${positionLabel}`}
-            >
-              <div class="progress-fill" style={{ transform: `scaleX(${progress.fraction})` }} />
+          <div class="flight-sheet-live-activity">
+            <div class="flight-sheet-route mono" translate={false}>
+              <span class="flight-sheet-iata">{flight.origin.iata}</span>
+              <div
+                class="progress progress--plane"
+                role="progressbar"
+                aria-label={m.globe.flight.progressLabel}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(progress.fraction * 100)}
+                aria-valuetext={cancelled ? status.label : `${percent}, ${positionLabel}`}
+              >
+                <div class="progress-fill" style={{ transform: `scaleX(${clampedFraction})` }} />
+                {!cancelled && (
+                  <span
+                    class="progress-plane-carrier"
+                    aria-hidden="true"
+                    style={{ transform: `translateX(${(clampedFraction * 100).toFixed(2)}%)` }}
+                  >
+                    <span class="progress-plane">
+                      <FlightPlaneIcon />
+                    </span>
+                  </span>
+                )}
+              </div>
+              <span class="flight-sheet-iata">{end.iata}</span>
             </div>
-            <span>{end.iata}</span>
+            {!cancelled && (
+              <span class="flight-sheet-countdown mono" translate={false}>
+                {remainingHero}
+              </span>
+            )}
           </div>
           {cancelled ? null : (
             <p class="flight-sheet-estimate">

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AirportRef, DayOffset, Flight, FlightInput, RouteLookup } from '../../shared/flights.ts';
 import { haversineKm } from '../../shared/geo.ts';
 import { inferArrival, zonedToUtc } from '../../shared/time.ts';
-import { isFlightDate, isIata, isTime, parseFlightNumber } from '../../shared/validate.ts';
+import { isFlightDate, isIata, isTime, parseFlightNumber, parseOptionalMeta } from '../../shared/validate.ts';
 import { ApiError, getJson, postJson } from '../api.ts';
 import { BackIcon, ScanIcon, SearchIcon } from '../components/Icons.tsx';
 import {
@@ -29,7 +29,19 @@ export interface AddFlightScreenProps {
   onFlightAdded: (flight: Flight) => void;
 }
 
-type FieldKey = 'flightNumber' | 'date' | 'origin' | 'destination' | 'departureTime' | 'arrivalTime';
+type FieldKey =
+  | 'flightNumber'
+  | 'date'
+  | 'origin'
+  | 'destination'
+  | 'departureTime'
+  | 'arrivalTime'
+  | 'departureTerminal'
+  | 'departureGate'
+  | 'arrivalTerminal'
+  | 'arrivalGate'
+  | 'aircraftType'
+  | 'registration';
 type FieldErrorMap = Partial<Record<FieldKey, string | undefined>>;
 
 interface AirportFieldProps {
@@ -184,6 +196,12 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
   const [depTime, setDepTime] = useState('');
   const [arrTime, setArrTime] = useState('');
   const [dayOffset, setDayOffset] = useState<DayOffset | 'auto'>('auto');
+  const [depTerminal, setDepTerminal] = useState('');
+  const [depGate, setDepGate] = useState('');
+  const [arrTerminal, setArrTerminal] = useState('');
+  const [arrGate, setArrGate] = useState('');
+  const [aircraftType, setAircraftType] = useState('');
+  const [registration, setRegistration] = useState('');
 
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupStatus, setLookupStatus] = useState<{ tone: 'ok' | 'neutral'; text: string } | null>(null);
@@ -222,7 +240,20 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
   }, [originRef, destRef, date, depTime, arrTime, dayOffset, locale, m]);
 
   function focusFirstInvalid(errors: FieldErrorMap): void {
-    const order: FieldKey[] = ['flightNumber', 'date', 'origin', 'destination', 'departureTime', 'arrivalTime'];
+    const order: FieldKey[] = [
+      'flightNumber',
+      'date',
+      'origin',
+      'destination',
+      'departureTime',
+      'arrivalTime',
+      'departureTerminal',
+      'departureGate',
+      'arrivalTerminal',
+      'arrivalGate',
+      'aircraftType',
+      'registration',
+    ];
     const first = order.find((k) => errors[k]);
     if (first) {
       formRef.current?.querySelector<HTMLElement>(`#${first}`)?.focus();
@@ -251,6 +282,12 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
         setDestInput(route.destination.iata);
         setDestRef(route.destination);
       }
+      if (route.aircraftType && !aircraftType.trim()) {
+        setAircraftType(route.aircraftType);
+      }
+      if (route.registration && !registration.trim()) {
+        setRegistration(route.registration);
+      }
       setLookupStatus({
         tone: 'ok',
         text: m.addFlight.lookupFound(route.origin?.iata ?? '—', route.destination?.iata ?? '—', route.airline.name),
@@ -273,6 +310,12 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
     const parsedNum = parseFlightNumber(flightNumber);
     const originCode = (originRef?.iata ?? originInput.trim()).toUpperCase();
     const destCode = (destRef?.iata ?? destInput.trim()).toUpperCase();
+    const parsedDepTerminal = parseOptionalMeta(depTerminal, 'terminal');
+    const parsedDepGate = parseOptionalMeta(depGate, 'gate');
+    const parsedArrTerminal = parseOptionalMeta(arrTerminal, 'terminal');
+    const parsedArrGate = parseOptionalMeta(arrGate, 'gate');
+    const parsedAircraft = parseOptionalMeta(aircraftType, 'aircraft');
+    const parsedReg = parseOptionalMeta(registration, 'registration');
 
     const errors: Partial<Record<FieldKey, string>> = {};
     if (!parsedNum) errors.flightNumber = m.addFlight.errors.flightNumber;
@@ -282,6 +325,12 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
     else if (originCode === destCode) errors.destination = m.addFlight.errors.sameAsOrigin;
     if (!isTime(depTime)) errors.departureTime = m.addFlight.errors.departureTime;
     if (!isTime(arrTime)) errors.arrivalTime = m.addFlight.errors.arrivalTime;
+    if (!parsedDepTerminal.ok) errors.departureTerminal = m.addFlight.errors.metadata;
+    if (!parsedDepGate.ok) errors.departureGate = m.addFlight.errors.metadata;
+    if (!parsedArrTerminal.ok) errors.arrivalTerminal = m.addFlight.errors.metadata;
+    if (!parsedArrGate.ok) errors.arrivalGate = m.addFlight.errors.metadata;
+    if (!parsedAircraft.ok) errors.aircraftType = m.addFlight.errors.metadata;
+    if (!parsedReg.ok) errors.registration = m.addFlight.errors.metadata;
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
@@ -300,6 +349,12 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
         departureTime: depTime,
         arrivalTime: arrTime,
         ...(dayOffset !== 'auto' ? { arrivalDayOffset: dayOffset } : {}),
+        ...(parsedDepTerminal.ok && parsedDepTerminal.value ? { departureTerminal: parsedDepTerminal.value } : {}),
+        ...(parsedDepGate.ok && parsedDepGate.value ? { departureGate: parsedDepGate.value } : {}),
+        ...(parsedArrTerminal.ok && parsedArrTerminal.value ? { arrivalTerminal: parsedArrTerminal.value } : {}),
+        ...(parsedArrGate.ok && parsedArrGate.value ? { arrivalGate: parsedArrGate.value } : {}),
+        ...(parsedAircraft.ok && parsedAircraft.value ? { aircraftType: parsedAircraft.value } : {}),
+        ...(parsedReg.ok && parsedReg.value ? { registration: parsedReg.value } : {}),
       };
       const created = await postJson<Flight>('/api/flights', payload);
       onFlightAdded(created);
@@ -543,6 +598,202 @@ export function AddFlightScreen({ prefill, onFlightAdded }: AddFlightScreenProps
                     : m.addFlight.dayOffsetOptions[String(opt) as '-1' | '0' | '1' | '2']}
                 </button>
               ))}
+            </div>
+          </details>
+
+          <details
+            class="offset-details"
+            open={Boolean(
+              fieldErrors.departureTerminal ||
+                fieldErrors.departureGate ||
+                fieldErrors.arrivalTerminal ||
+                fieldErrors.arrivalGate ||
+                fieldErrors.aircraftType ||
+                fieldErrors.registration,
+            )}
+          >
+            <summary class="offset-summary">{m.addFlight.detailsSummary}</summary>
+            <div class="metadata-fields">
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="departureTerminal">
+                    {m.addFlight.departureTerminalLabel}
+                  </label>
+                  <input
+                    id="departureTerminal"
+                    name="departureTerminal"
+                    type="text"
+                    maxLength={16}
+                    class="field-input mono"
+                    value={depTerminal}
+                    placeholder={m.addFlight.departureTerminalPlaceholder}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-invalid={fieldErrors.departureTerminal ? 'true' : undefined}
+                    aria-describedby={fieldErrors.departureTerminal ? 'departureTerminal-error' : undefined}
+                    onInput={(e) => {
+                      setDepTerminal((e.currentTarget as HTMLInputElement).value);
+                      if (fieldErrors.departureTerminal) {
+                        setFieldErrors((p) => ({ ...p, departureTerminal: undefined }));
+                      }
+                    }}
+                  />
+                  {fieldErrors.departureTerminal && (
+                    <p id="departureTerminal-error" class="field-error" role="alert">
+                      {fieldErrors.departureTerminal}
+                    </p>
+                  )}
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="departureGate">
+                    {m.addFlight.departureGateLabel}
+                  </label>
+                  <input
+                    id="departureGate"
+                    name="departureGate"
+                    type="text"
+                    maxLength={16}
+                    class="field-input mono"
+                    value={depGate}
+                    placeholder={m.addFlight.departureGatePlaceholder}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-invalid={fieldErrors.departureGate ? 'true' : undefined}
+                    aria-describedby={fieldErrors.departureGate ? 'departureGate-error' : undefined}
+                    onInput={(e) => {
+                      setDepGate((e.currentTarget as HTMLInputElement).value);
+                      if (fieldErrors.departureGate) setFieldErrors((p) => ({ ...p, departureGate: undefined }));
+                    }}
+                  />
+                  {fieldErrors.departureGate && (
+                    <p id="departureGate-error" class="field-error" role="alert">
+                      {fieldErrors.departureGate}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="arrivalTerminal">
+                    {m.addFlight.arrivalTerminalLabel}
+                  </label>
+                  <input
+                    id="arrivalTerminal"
+                    name="arrivalTerminal"
+                    type="text"
+                    maxLength={16}
+                    class="field-input mono"
+                    value={arrTerminal}
+                    placeholder={m.addFlight.arrivalTerminalPlaceholder}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-invalid={fieldErrors.arrivalTerminal ? 'true' : undefined}
+                    aria-describedby={fieldErrors.arrivalTerminal ? 'arrivalTerminal-error' : undefined}
+                    onInput={(e) => {
+                      setArrTerminal((e.currentTarget as HTMLInputElement).value);
+                      if (fieldErrors.arrivalTerminal) setFieldErrors((p) => ({ ...p, arrivalTerminal: undefined }));
+                    }}
+                  />
+                  {fieldErrors.arrivalTerminal && (
+                    <p id="arrivalTerminal-error" class="field-error" role="alert">
+                      {fieldErrors.arrivalTerminal}
+                    </p>
+                  )}
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="arrivalGate">
+                    {m.addFlight.arrivalGateLabel}
+                  </label>
+                  <input
+                    id="arrivalGate"
+                    name="arrivalGate"
+                    type="text"
+                    maxLength={16}
+                    class="field-input mono"
+                    value={arrGate}
+                    placeholder={m.addFlight.arrivalGatePlaceholder}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-invalid={fieldErrors.arrivalGate ? 'true' : undefined}
+                    aria-describedby={fieldErrors.arrivalGate ? 'arrivalGate-error' : undefined}
+                    onInput={(e) => {
+                      setArrGate((e.currentTarget as HTMLInputElement).value);
+                      if (fieldErrors.arrivalGate) setFieldErrors((p) => ({ ...p, arrivalGate: undefined }));
+                    }}
+                  />
+                  {fieldErrors.arrivalGate && (
+                    <p id="arrivalGate-error" class="field-error" role="alert">
+                      {fieldErrors.arrivalGate}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="aircraftType">
+                    {m.addFlight.aircraftTypeLabel}
+                  </label>
+                  <input
+                    id="aircraftType"
+                    name="aircraftType"
+                    type="text"
+                    maxLength={40}
+                    class="field-input"
+                    value={aircraftType}
+                    placeholder={m.addFlight.aircraftTypePlaceholder}
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-invalid={fieldErrors.aircraftType ? 'true' : undefined}
+                    aria-describedby={fieldErrors.aircraftType ? 'aircraftType-error' : undefined}
+                    onInput={(e) => {
+                      setAircraftType((e.currentTarget as HTMLInputElement).value);
+                      if (fieldErrors.aircraftType) setFieldErrors((p) => ({ ...p, aircraftType: undefined }));
+                    }}
+                  />
+                  {fieldErrors.aircraftType && (
+                    <p id="aircraftType-error" class="field-error" role="alert">
+                      {fieldErrors.aircraftType}
+                    </p>
+                  )}
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="registration">
+                    {m.addFlight.registrationLabel}
+                  </label>
+                  <input
+                    id="registration"
+                    name="registration"
+                    type="text"
+                    maxLength={16}
+                    class="field-input mono"
+                    value={registration}
+                    placeholder={m.addFlight.registrationPlaceholder}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellcheck={false}
+                    aria-invalid={fieldErrors.registration ? 'true' : undefined}
+                    aria-describedby={fieldErrors.registration ? 'registration-error' : undefined}
+                    onInput={(e) => {
+                      setRegistration((e.currentTarget as HTMLInputElement).value);
+                      if (fieldErrors.registration) setFieldErrors((p) => ({ ...p, registration: undefined }));
+                    }}
+                  />
+                  {fieldErrors.registration && (
+                    <p id="registration-error" class="field-error" role="alert">
+                      {fieldErrors.registration}
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
           </details>
         </section>

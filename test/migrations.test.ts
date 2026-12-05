@@ -127,6 +127,53 @@ describe('migrations', () => {
     db.close();
   });
 
+  it('upgrade a 0006 database: existing flights keep NULL metadata and enforce length checks', () => {
+    const dir = tmp();
+    const old = new DatabaseSync(join(dir, 'flaps.db'));
+    const pre = [
+      '0001_init.sql',
+      '0002_flights.sql',
+      '0003_flight_live.sql',
+      '0004_flight_live_source.sql',
+      '0005_push.sql',
+      '0006_push_locale.sql',
+    ];
+    for (const file of pre) {
+      old.exec(readFileSync(new URL(`../src/server/db/migrations/${file}`, import.meta.url), 'utf8'));
+      old.prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, 0)').run(file);
+    }
+    old
+      .prepare(
+        "INSERT INTO flights (id, flight_number, airline_iata, flight_date, origin, destination, origin_tz, destination_tz, sched_dep, sched_arr, created_at, updated_at) VALUES ('f1', 'AF1234', 'AF', '2026-06-15', 'CDG', 'JFK', 'UTC', 'UTC', 0, 1, 0, 0)",
+      )
+      .run();
+    old.close();
+
+    const db = openDatabase(dir);
+    expect(
+      db
+        .prepare(
+          'SELECT departure_terminal, departure_gate, arrival_terminal, arrival_gate, aircraft_type, registration FROM flights WHERE id = ?',
+        )
+        .get('f1'),
+    ).toEqual({
+      departure_terminal: null,
+      departure_gate: null,
+      arrival_terminal: null,
+      arrival_gate: null,
+      aircraft_type: null,
+      registration: null,
+    });
+    expect(() => db.prepare('UPDATE flights SET departure_gate = ? WHERE id = ?').run('G'.repeat(17), 'f1')).toThrow(
+      /CHECK/,
+    );
+    expect(() => db.prepare('UPDATE flights SET aircraft_type = ? WHERE id = ?').run('A'.repeat(41), 'f1')).toThrow(
+      /CHECK/,
+    );
+    expect(runMigrations(db)).toEqual([]);
+    db.close();
+  });
+
   it('store no PNR, seat or booking column anywhere', () => {
     const db = openDatabase(':memory:');
     expect(tableColumns(db).filter((c) => /pnr|seat|booking/i.test(c))).toEqual([]);

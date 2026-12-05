@@ -212,4 +212,29 @@ describe('AdsbdbLookup', () => {
     expect((await appEnv.app.request(get('/api/lookup/flight?number=ZZ999', cookie))).status).toBe(404);
     expect((await appEnv.app.request(get('/api/lookup/flight?number=LH999', cookie))).status).toBe(503);
   });
+
+  it('extracts optional aircraftType and registration when adsbdb returns aircraft metadata', async () => {
+    const { db, airports } = buildTestEnv();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          response: {
+            ...ADSBDB_AF1234.response,
+            aircraft: {
+              type: 'Airbus A350-900',
+              icao_type: 'A359',
+              registration: 'f-htya',
+            },
+          },
+        }),
+      ),
+    );
+    const lookup = new AdsbdbLookup(db, airports, { now: () => NOW_MS });
+    const res = await lookup.lookup('AF1234');
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.route.aircraftType).toBe('Airbus A350-900');
+    expect(res.route.registration).toBe('F-HTYA');
+  });
 });
