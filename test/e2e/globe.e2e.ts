@@ -353,6 +353,7 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
     // 5 round-trips #/globe <-> #/flights: single canvas, zero console errors
     for (let i = 0; i < 5; i++) {
       await page.getByRole('link', { name: 'Vols' }).click();
+      await page.waitForSelector('.board-strip');
       await page.waitForSelector('.flight-list');
       assert.equal(await page.locator('canvas.maplibregl-canvas').count(), 0);
       await page.getByRole('link', { name: 'Globe' }).click();
@@ -374,6 +375,7 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(europe) });
     });
     await page.getByRole('link', { name: 'Vols' }).click();
+    await page.waitForSelector('.board-strip');
     await page.waitForSelector('.flight-list');
     await page.getByRole('link', { name: 'Globe' }).click();
     await waitForArcs(page, 2);
@@ -451,6 +453,7 @@ async function runChromiumSuite(srv: Awaited<ReturnType<typeof startTestServer>>
       // Go back online to load flights, then offline again: globe keeps 11 arcs rendered with offline banner
       await offCtx.setOffline(false);
       await offPage.getByRole('link', { name: 'Vols' }).click();
+      await offPage.waitForSelector('.board-strip');
       await offPage.waitForSelector('.flight-list');
       await offPage.getByRole('link', { name: 'Globe' }).click();
       await waitForArcs(offPage, 11);
