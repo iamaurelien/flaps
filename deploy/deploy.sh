@@ -24,8 +24,18 @@ IMAGE="$(docker compose config --images | head -n 1)"
 [[ -n "$IMAGE" ]] || die "cannot resolve the image name from docker-compose.yml"
 PREVIOUS="${IMAGE%:*}:previous"
 LASTGOOD="${IMAGE%:*}:last-good"
+PREBUILD="${IMAGE%:*}:pre-build"
+PREBUILD_PINNED=0
 
 image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
+
+cleanup_prebuild() {
+  if ((PREBUILD_PINNED)); then
+    docker image rm "$PREBUILD" >/dev/null 2>&1 || true
+    PREBUILD_PINNED=0
+    trap - INT TERM
+  fi
+}
 
 # True when a container is running and answers /healthz. The image to keep as :previous is then the last one
 # that deployed healthy (tag :last-good), never the tag on disk, which points to the broken build after a
@@ -58,21 +68,37 @@ cmd_deploy() {
     "$ROOT/deploy/backup.sh" backup || die "pre-deploy backup failed, aborting (use --no-backup to skip)"
   fi
 
-  local old_id new_id
+  local old_ref="" old_id="" new_id=""
   if running_healthy; then
     old_id="$(image_id "$LASTGOOD")"
-    [[ -n "$old_id" ]] || old_id="$(image_id "$IMAGE")"
+    if [[ -n "$old_id" ]]; then
+      old_ref="$LASTGOOD"
+    else
+      old_id="$(image_id "$IMAGE")"
+      if [[ -n "$old_id" ]]; then
+        old_ref="$IMAGE"
+      fi
+    fi
+    if [[ -n "$old_ref" ]]; then
+      # Pin the active image before build: with the containerd image store, overwriting
+      # the sole tag on an image dereferences its id immediately, making a post-build tag fail.
+      docker tag "$old_ref" "$PREBUILD"
+      PREBUILD_PINNED=1
+      trap cleanup_prebuild EXIT
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+    fi
   else
-    old_id=""
     log "no healthy running container: $PREVIOUS is left as it is"
   fi
   log "building $IMAGE"
   docker compose build || die "build failed, the running container is untouched"
   new_id="$(image_id "$IMAGE")"
   if [[ -n "$old_id" && "$old_id" != "$new_id" ]]; then
-    docker tag "$old_id" "$PREVIOUS"
+    docker tag "$PREBUILD" "$PREVIOUS"
     log "previous image kept as $PREVIOUS"
   fi
+  cleanup_prebuild
 
   docker compose up -d
   if ! wait_healthy; then
