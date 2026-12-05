@@ -167,6 +167,11 @@ async function main(): Promise<void> {
     assert.ok((await page.locator('svg.pp-map title').textContent())?.includes('2026'));
     assert.ok((await page.locator('svg.pp-map desc').textContent())?.includes('5 vols'));
 
+    // Passport Bento Stats & Records tab
+    await page.getByRole('button', { name: 'Stats' }).click();
+    await page.waitForSelector('.bento-grid');
+    await assertScreenA11y(page, 'passport-stats-fr', 'fr');
+
     // Globe + sr-only summary + BottomSheet Tab focus trap
     await page.goto(`${srv.url}/#/globe`, { waitUntil: 'networkidle' });
     await page.waitForSelector('[data-globe-status="ready"][data-globe-arcs="11"]', { timeout: 15_000 });
@@ -174,9 +179,11 @@ async function main(): Promise<void> {
     await assertScreenA11y(page, 'globe-fr', 'fr');
     assert.ok((await page.locator('.globe-stage > p.sr-only').textContent())?.includes('11 trajets'));
 
-    // Open TripsSheet and verify Tab/Shift+Tab stays trapped inside the dialog
-    await page.getByRole('button', { name: 'Trajets' }).click();
-    await page.waitForSelector('.bottom-sheet[data-snap="open"] #trips-sheet-title');
+    // Expand persistent TripsSheet and verify Tab/Shift+Tab stays trapped inside the expanded sheet
+    await page.waitForSelector('.bottom-sheet[data-snap="peek"] #trips-sheet-title');
+    await page.locator('.bottom-sheet-handle').click();
+    await page.waitForSelector('.bottom-sheet[data-snap="half"] #trips-sheet-title');
+    await page.locator('#trips-sheet-title').focus();
     await page.keyboard.press('Shift+Tab');
     assert.equal(
       await page.evaluate<boolean>(
@@ -192,7 +199,7 @@ async function main(): Promise<void> {
       'Tab from last focusable wraps to handle inside sheet',
     );
     await page.keyboard.press('Escape');
-    await page.waitForSelector('[role="dialog"]', { state: 'detached' });
+    await page.waitForSelector('.bottom-sheet[data-snap="peek"] #trips-sheet-title');
 
     // Settings: switch language to Spanish and verify live UI, persistence, formats, and a11y
     await page.goto(`${srv.url}/#/settings`, { waitUntil: 'networkidle' });

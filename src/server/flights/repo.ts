@@ -26,6 +26,12 @@ export interface NewFlight {
   source: Flight['source'];
   tripId: string | null;
   arrivalDayOffset: DayOffset | undefined;
+  departureTerminal?: string | null;
+  departureGate?: string | null;
+  arrivalTerminal?: string | null;
+  arrivalGate?: string | null;
+  aircraftType?: string | null;
+  registration?: string | null;
 }
 
 type FlightRow = {
@@ -47,6 +53,12 @@ type FlightRow = {
   delay_min: number;
   status: FlightStatus;
   source: Flight['source'];
+  departure_terminal: string | null;
+  departure_gate: string | null;
+  arrival_terminal: string | null;
+  arrival_gate: string | null;
+  aircraft_type: string | null;
+  registration: string | null;
 };
 
 type LiveRow = {
@@ -82,7 +94,7 @@ export class DuplicateFlightError extends Error {
 }
 
 const COLUMNS =
-  'id, trip_id, flight_number, airline_iata, airline_name, flight_date, origin, destination, diverted_to, origin_tz, destination_tz, sched_dep, sched_arr, actual_dep, actual_arr, delay_min, status, source, created_at, updated_at';
+  'id, trip_id, flight_number, airline_iata, airline_name, flight_date, origin, destination, diverted_to, origin_tz, destination_tz, sched_dep, sched_arr, actual_dep, actual_arr, delay_min, status, source, departure_terminal, departure_gate, arrival_terminal, arrival_gate, aircraft_type, registration, created_at, updated_at';
 const SELECT = `SELECT ${COLUMNS} FROM flights`;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -127,6 +139,12 @@ export class FlightRepo {
       distanceKm: Math.round(haversineKm(origin.lat, origin.lon, travelled.lat, travelled.lon) * 10) / 10,
       arrivalDayOffset: calendarDayOffset(row.flight_date, localDate(row.sched_arr, destination.tz)) as DayOffset,
       live,
+      departureTerminal: row.departure_terminal ?? null,
+      departureGate: row.departure_gate ?? null,
+      arrivalTerminal: row.arrival_terminal ?? null,
+      arrivalGate: row.arrival_gate ?? null,
+      aircraftType: row.aircraft_type ?? null,
+      registration: row.registration ?? null,
     };
   }
 
@@ -201,7 +219,7 @@ export class FlightRepo {
     try {
       const res = this.#db
         .prepare(
-          `${verb} INTO flights (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `${verb} INTO flights (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -222,6 +240,12 @@ export class FlightRepo {
           f.delayMin,
           f.status,
           f.source,
+          f.departureTerminal ?? null,
+          f.departureGate ?? null,
+          f.arrivalTerminal ?? null,
+          f.arrivalGate ?? null,
+          f.aircraftType ?? null,
+          f.registration ?? null,
           now,
           now,
         );

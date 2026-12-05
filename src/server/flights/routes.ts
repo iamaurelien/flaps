@@ -2,7 +2,7 @@ import { type Context, Hono } from 'hono';
 import type { RouteLookup } from '../../shared/flights.ts';
 import { partitionFlights, toDayOffset } from '../../shared/flights.ts';
 import { inferArrival, zonedToUtc } from '../../shared/time.ts';
-import { isFlightDate, isIata, isTime, isUuid, parseFlightNumber } from '../../shared/validate.ts';
+import { isFlightDate, isIata, isTime, isUuid, parseFlightNumber, parseOptionalMeta } from '../../shared/validate.ts';
 import type { AirportIndex } from '../airports.ts';
 import { type AppEnv, rateLimit } from '../http/middleware.ts';
 import type { FlightLookup } from '../lookup/types.ts';
@@ -67,6 +67,12 @@ export function flightRoutes(deps: FlightRoutesDeps): Hono<AppEnv> {
     const destinationCode = typeof body.destination === 'string' && isIata(body.destination) ? body.destination : null;
     const arrivalDayOffset = body.arrivalDayOffset === undefined ? undefined : toDayOffset(body.arrivalDayOffset);
     const tripId = typeof body.tripId === 'string' && repo.tripExists(body.tripId) ? body.tripId : null;
+    const departureTerminal = parseOptionalMeta(body.departureTerminal, 'terminal');
+    const departureGate = parseOptionalMeta(body.departureGate, 'gate');
+    const arrivalTerminal = parseOptionalMeta(body.arrivalTerminal, 'terminal');
+    const arrivalGate = parseOptionalMeta(body.arrivalGate, 'gate');
+    const aircraftType = parseOptionalMeta(body.aircraftType, 'aircraft');
+    const registration = parseOptionalMeta(body.registration, 'registration');
     if (
       !flightNumber ||
       !date ||
@@ -75,7 +81,13 @@ export function flightRoutes(deps: FlightRoutesDeps): Hono<AppEnv> {
       !originCode ||
       !destinationCode ||
       arrivalDayOffset === null ||
-      (body.tripId !== undefined && tripId === null)
+      (body.tripId !== undefined && tripId === null) ||
+      !departureTerminal.ok ||
+      !departureGate.ok ||
+      !arrivalTerminal.ok ||
+      !arrivalGate.ok ||
+      !aircraftType.ok ||
+      !registration.ok
     ) {
       return invalidInput(
         c,
@@ -88,6 +100,12 @@ export function flightRoutes(deps: FlightRoutesDeps): Hono<AppEnv> {
           destination: destinationCode,
           arrivalDayOffset,
           ...(body.tripId !== undefined ? { tripId } : {}),
+          ...(departureTerminal.ok ? {} : { departureTerminal: null }),
+          ...(departureGate.ok ? {} : { departureGate: null }),
+          ...(arrivalTerminal.ok ? {} : { arrivalTerminal: null }),
+          ...(arrivalGate.ok ? {} : { arrivalGate: null }),
+          ...(aircraftType.ok ? {} : { aircraftType: null }),
+          ...(registration.ok ? {} : { registration: null }),
         }),
       );
     }
@@ -120,6 +138,12 @@ export function flightRoutes(deps: FlightRoutesDeps): Hono<AppEnv> {
         source: 'manual',
         tripId,
         arrivalDayOffset,
+        departureTerminal: departureTerminal.value,
+        departureGate: departureGate.value,
+        arrivalTerminal: arrivalTerminal.value,
+        arrivalGate: arrivalGate.value,
+        aircraftType: aircraftType.value ?? cached?.aircraftType ?? null,
+        registration: registration.value ?? cached?.registration ?? null,
       });
       return c.json(flight, 201);
     } catch (err) {

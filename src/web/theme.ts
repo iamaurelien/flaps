@@ -1,7 +1,7 @@
 export type ThemePreference = 'system' | 'dark' | 'light';
 
 const STORAGE_KEY = 'flaps:theme';
-const THEME_COLORS = { dark: '#0C0F13', light: '#F4F3EE' } as const;
+const THEME_COLORS = { dark: '#050507', light: '#F4F3EE' } as const;
 
 export function getStoredTheme(): ThemePreference {
   try {

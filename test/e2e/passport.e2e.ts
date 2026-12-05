@@ -492,6 +492,43 @@ async function main(): Promise<void> {
     assert.equal(await old.page.locator('.notice-error').count(), 0);
     await old.ctx.close();
 
+    // ── 22. Vue Stats en grille bento, records & partage PNG depuis Stats ──
+    const bento = await newPage(browser, server, {
+      reducedMotion: 'reduce',
+      init: `localStorage.setItem('flaps:passport-open','1');`,
+    });
+    await bento.page.goto(`${server.url}/#/passport`, { waitUntil: 'networkidle' });
+    await bento.page.waitForSelector('.pp-stats');
+    await bento.page.getByRole('button', { name: 'Stats' }).click();
+    await bento.page.waitForSelector('.bento-grid');
+    const bentoText = (await bento.page.locator('.bento-view').textContent()) ?? '';
+    assert.match(bentoText, /35\s?186\s?km/);
+    assert.match(bentoText, /tour de la Terre/);
+    assert.match(bentoText, /47 h 08/);
+    assert.equal(await bento.page.locator('.bento-record').count(), 4, '4 cartes de records');
+    assert.ok(
+      bentoText.includes('PER') && bentoText.includes('LHR') && bentoText.includes('QF9'),
+      'vol le plus long présent',
+    );
+    assert.ok(
+      bentoText.includes('CDG') && bentoText.includes('LHR') && bentoText.includes('BA303'),
+      'vol le plus court présent',
+    );
+    assert.equal(
+      await bento.page.evaluate<boolean>(`document.documentElement.scrollWidth > window.innerWidth`),
+      false,
+      'aucun débordement horizontal sur Stats',
+    );
+    const [bentoDownload] = await Promise.all([
+      bento.page.waitForEvent('download', { timeout: 8000 }),
+      bento.page.locator('.bento-share-btn').click(),
+    ]);
+    assert.equal(bentoDownload.suggestedFilename(), 'flaps-carte-2026.png');
+    const bentoPath = await bentoDownload.path();
+    assert.deepEqual(pngSize(readFileSync(bentoPath)), { width: 1176, height: 1320 });
+    assert.ok(statSync(bentoPath).size > 20_000, 'PNG non vide depuis la vue Stats');
+    await bento.ctx.close();
+
     console.log('passport e2e OK');
   } finally {
     await browser.close();

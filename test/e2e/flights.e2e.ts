@@ -140,6 +140,7 @@ async function main(): Promise<void> {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
       await ctx.addCookies([{ name: seeded.cookieName, value: seeded.cookieValue, url: seeded.url }]);
       const page = await ctx.newPage();
+      await page.clock.setFixedTime(NOW_MS);
 
       await page.goto(`${seeded.url}/#/flights`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.flight-list');
@@ -150,8 +151,31 @@ async function main(): Promise<void> {
       assert.ok((await page.locator('.flight-hero').textContent())?.includes('AF1234'), 'hero shows AF1234');
       assert.ok((await page.locator('#main-content').textContent())?.includes('Annulé'), 'cancelled badge shown');
 
-      // Top counter shows the TOTAL (7 upcoming + 5 past), not just the upcoming count.
+      // Lot 2: airline monogram badge, active row live progress bar, conditional metadata chips, and undo delete.
+      const afRow = page.locator('#flight-fake-af1234');
+      assert.ok(await afRow.evaluate((el) => el.classList.contains('flight-row--active')), 'AF1234 is active');
+      assert.equal(await afRow.locator('.airline-badge').textContent(), 'AF', 'monogram badge rendered');
+      assert.equal(await afRow.locator('.flight-row-progress').count(), 1, 'active flight shows mini progress bar');
+      const afChips = await afRow.locator('.flight-meta-chip').allTextContents();
+      assert.deepEqual(afChips, ['T2E · Porte K42', 'Airbus A350-900']);
+      assert.equal(
+        await page.locator('#flight-fake-af6204 .flight-meta-chip').count(),
+        0,
+        'empty metadata stays clean',
+      );
+
       const seededCounter = page.locator('.board-strip .sf').last();
+      await page.locator('#flight-fake-lh400 .flight-row-kbd-delete').focus();
+      await page.locator('#flight-fake-lh400 .flight-row-kbd-delete').click();
+      await page.waitForSelector('.undo-toast');
+      assert.equal(await page.locator('#flight-fake-lh400').count(), 0, 'deleted flight hidden optimistically');
+      assert.equal(await seededCounter.getAttribute('aria-label'), '11 vols au carnet');
+      assert.equal((await seededCounter.textContent())?.replace(/\s/g, ''), '11');
+      await page.locator('.undo-toast-btn').click();
+      await page.waitForSelector('#flight-fake-lh400');
+      assert.equal(await page.locator('.undo-toast').count(), 0, 'undo dismisses toast and restores flight');
+
+      // Top counter shows the TOTAL (7 upcoming + 5 past), not just the upcoming count.
       assert.equal(await seededCounter.getAttribute('aria-label'), '12 vols au carnet');
       assert.equal((await seededCounter.textContent())?.replace(/\s/g, ''), '12');
 
@@ -163,7 +187,7 @@ async function main(): Promise<void> {
       assert.deepEqual(pastNumbers, EXPECTED_PAST, 'past order matches §9');
       assert.ok((await page.locator('#main-content').textContent())?.includes('Dérouté → BOS'), 'diverted badge shown');
       await ctx.close();
-      process.stdout.write('PASS e2e: seeded upcoming/past order & statuses (390x844)\n');
+      process.stdout.write('PASS e2e: seeded upcoming/past order, living rows & undo delete (390x844)\n');
     } finally {
       await seeded.close();
     }

@@ -37,42 +37,50 @@
   --dur-flap: 90ms;
   --dur-sheet: 240ms;
 
+  /* Hairline stroke (1 physical pixel on 2x+ displays) */
+  --hairline: 1px;
+
   /* Space reserved above the content for the fixed TabBar */
   --tabbar-space: calc(84px + env(safe-area-inset-bottom));
 
-  /* Bottom sheet geometry (preview and open detents) */
+  /* Bottom sheet geometry (peek, half, and open detents) */
   --sheet-peek-h: 136px;
-  --sheet-open-h: 62dvh;
+  --sheet-trips-peek-h: 94px;
+  --sheet-half-h: 46dvh;
+  --sheet-open-h: 68dvh;
 
-  /* Default dark "Cockpit" theme */
+  /* Default dark "Obsidian" theme */
   color-scheme: dark;
-  --bg: #0c0f13;
-  --surface: #141920;
-  --elevated: #1c222b;
-  --flap-bg: #10141a;
-  --flap-fg: #edf1f5;
-  --flap-split: rgb(0 0 0 / 0.65);
-  --text-primary: #edf1f5;
-  --text-secondary: #a3aebd;
-  --text-muted: #8592a3;
-  --border: #27303c;
-  --border-strong: #3b4758;
-  --accent: #34c0d2;
-  --accent-ink: #061316;
-  --status-ontime: #34c285;
-  --status-delayed: #e6a835;
-  --status-cancelled: #f26b63;
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24);
-  --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35);
+  --bg: #050507;
+  --surface: #111216;
+  --elevated: #181a20;
+  --flap-bg: #0b0c0f;
+  --flap-fg: #f2f4f7;
+  --flap-split: rgb(0 0 0 / 0.72);
+  --text-primary: #f2f4f7;
+  --text-secondary: #a1a6b2;
+  --text-muted: #848b99;
+  --border: rgb(255 255 255 / 0.08);
+  --border-strong: rgb(255 255 255 / 0.14);
+  --accent: #48b0c2;
+  --accent-ink: #050e11;
+  --status-ontime: #32cc6e;
+  --status-delayed: #f0ad32;
+  --status-cancelled: #f5625b;
+  --chrome-bg: rgb(17 18 22 / 0.96);
+  --chrome-glass-bg: rgb(17 18 22 / 0.78);
+  --chrome-blur: 18px;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.36);
+  --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.45);
   --globe-land: #4e5d6d;
   --globe-ocean: #172b3a;
   --globe-ice: #697a8c;
   --globe-boundary: #7e90a3;
-  --globe-space-center: #111b26;
-  --globe-space-edge: #06090d;
-  --globe-atmosphere: rgb(52 192 210 / 0.3);
-  --globe-atmosphere-outer: rgb(32 118 148 / 0.1);
-  --globe-limb-shadow: rgb(6 12 20 / 0.34);
+  --globe-space-center: #0c121a;
+  --globe-space-edge: #030406;
+  --globe-atmosphere: rgb(72 176 194 / 0.26);
+  --globe-atmosphere-outer: rgb(42 118 142 / 0.09);
+  --globe-limb-shadow: rgb(3 6 12 / 0.42);
   --globe-arc-upcoming: var(--accent);
   --globe-arc-past: var(--text-muted);
   --globe-arc-active: var(--accent);
@@ -98,6 +106,9 @@
     --status-ontime: #147249;
     --status-delayed: #8a5500;
     --status-cancelled: #be2b25;
+    --chrome-bg: rgb(255 255 255 / 0.96);
+    --chrome-glass-bg: rgb(249 248 245 / 0.82);
+    --chrome-blur: 18px;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
     --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25);
     --globe-land: #f7f5ef;
@@ -134,6 +145,9 @@
   --status-ontime: #147249;
   --status-delayed: #8a5500;
   --status-cancelled: #be2b25;
+  --chrome-bg: rgb(255 255 255 / 0.96);
+  --chrome-glass-bg: rgb(249 248 245 / 0.82);
+  --chrome-blur: 18px;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
   --shadow-flap: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25);
   --globe-land: #f7f5ef;
@@ -153,4 +167,10 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --hairline: 0.5px;
+  }
 }

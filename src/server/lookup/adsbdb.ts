@@ -15,8 +15,11 @@ const DEFAULT_TIMEOUT_MS = 5_000;
 export const MAX_ADSBDB_RESPONSE_BYTES = 64 * 1024;
 const MAX_AIRLINE_NAME_LEN = 80;
 const MAX_AIRPORT_CODE_LEN = 4;
+const MAX_AIRCRAFT_TYPE_LEN = 40;
+const MAX_REGISTRATION_LEN = 16;
 const AIRLINE_IATA_RE = /^[A-Z0-9]{2,3}$/;
 const CALLSIGN_RE = /^[A-Z0-9]{3,8}$/;
+const REGISTRATION_RE = /^[A-Z0-9][A-Z0-9-]{1,15}$/;
 
 interface CacheRow {
   status: number;
@@ -70,12 +73,22 @@ function parseAdsbdbBody(raw: unknown, flightNumber: string, airports: AirportIn
   const destination = resolveAirport(route.destination, airports);
   if (!origin && !destination) return null;
   const callsign = asCode(route.callsign_icao ?? route.callsign, 8);
+  const aircraftObj = isRecord(raw.response.aircraft)
+    ? raw.response.aircraft
+    : isRecord(route.aircraft)
+      ? route.aircraft
+      : null;
+  const aircraftType = asNonEmptyString(aircraftObj?.type ?? aircraftObj?.icao_type, MAX_AIRCRAFT_TYPE_LEN);
+  const rawReg = asCode(aircraftObj?.registration, MAX_REGISTRATION_LEN);
+  const registration = rawReg && REGISTRATION_RE.test(rawReg) ? rawReg : null;
   return {
     flightNumber,
     airline: { iata: airlineIata, name: airlineName },
     origin,
     destination,
     ...(callsign && CALLSIGN_RE.test(callsign) ? { callsign } : {}),
+    ...(aircraftType ? { aircraftType } : {}),
+    ...(registration ? { registration } : {}),
     source: 'adsbdb',
   };
 }

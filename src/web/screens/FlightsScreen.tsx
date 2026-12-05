@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Flight, type FlightList, totalFlights } from '../../shared/flights.ts';
 import { deleteRequest, getJson } from '../api.ts';
 import { FlightRow } from '../components/FlightRow.tsx';
-import { PlusIcon } from '../components/Icons.tsx';
+import { FlightPlaneIcon, PlusIcon } from '../components/Icons.tsx';
+import { LargeTitleHeader } from '../components/LargeTitleHeader.tsx';
+import { SegmentedControl } from '../components/SegmentedControl.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import {
   flightStatusDisplay,
@@ -26,6 +28,14 @@ export interface FlightsScreenProps {
   onClearNotice: () => void;
 }
 
+interface PendingDelete {
+  flight: Flight;
+  timerId: number;
+}
+
+const UNDO_TIMEOUT_MS = 5_000;
+const CLOCK_TICK_MS = 30_000;
+
 function groupByDate(flights: readonly Flight[]): Array<{ date: string; items: Flight[] }> {
   const groups: Array<{ date: string; items: Flight[] }> = [];
   for (const flight of flights) {
@@ -48,6 +58,12 @@ function NextFlightHero({ flight }: { flight: Flight }) {
   const offsetLabel = m.flights.dayOffsetLabel(flight.arrivalDayOffset);
   const isCancelled = flight.status === 'cancelled';
   const durationMs = Date.parse(flight.scheduledArrival) - Date.parse(flight.scheduledDeparture);
+  const gateMeta = [
+    flight.departureTerminal ? m.flights.terminalShort(flight.departureTerminal) : null,
+    flight.departureGate ? m.flights.gateShort(flight.departureGate) : null,
+  ]
+    .filter((v): v is string => Boolean(v))
+    .join(' · ');
 
   return (
     <section class="sheet flight-hero" aria-labelledby="next-flight-heading">
@@ -79,7 +95,9 @@ function NextFlightHero({ flight }: { flight: Flight }) {
         </div>
 
         <div class="flight-hero-mid mono" aria-hidden="true" translate={false}>
-          <span class="flight-hero-arrow">→</span>
+          <span class="flight-hero-arrow">
+            <FlightPlaneIcon />
+          </span>
           <span class="flight-hero-dur">{formatDurationMs(durationMs, locale)}</span>
         </div>
 
@@ -99,7 +117,10 @@ function NextFlightHero({ flight }: { flight: Flight }) {
       </div>
 
       <p class="flight-hero-foot body-muted">
-        <span>{formatLocalDateHeading(flight.flightDate, locale)}</span>
+        <span>
+          {formatLocalDateHeading(flight.flightDate, locale)}
+          {gateMeta ? ` · ${gateMeta}` : ''}
+        </span>
         <span class="mono" translate={false}>
           {formatDistanceKm(flight.distanceKm, locale)}
         </span>
@@ -114,24 +135,76 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const pendingRef = useRef<PendingDelete | null>(null);
+  const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const list = await getJson<FlightList>('/api/flights');
-      setData(list);
+      if (mountedRef.current) setData(list);
     } catch {
-      setError(getActiveMessages().flights.errorLoad);
+      if (mountedRef.current) setError(getActiveMessages().flights.errorLoad);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void load();
+    return () => {
+      mountedRef.current = false;
+    };
   }, [load]);
+
+  const commitDelete = useCallback(
+    async (flight: Flight) => {
+      try {
+        await deleteRequest(`/api/flights/${flight.id}`);
+        if (mountedRef.current) {
+          setData((prev) =>
+            prev
+              ? {
+                  upcoming: prev.upcoming.filter((f) => f.id !== flight.id),
+                  past: prev.past.filter((f) => f.id !== flight.id),
+                }
+              : prev,
+          );
+        }
+      } catch {
+        if (mountedRef.current) {
+          setError(getActiveMessages().flights.errorDelete);
+          void load();
+        }
+      }
+    },
+    [load],
+  );
+
+  // Flush any pending deletion when leaving the screen so deletes are never silently dropped.
+  useEffect(() => {
+    return () => {
+      const active = pendingRef.current;
+      if (active) {
+        window.clearTimeout(active.timerId);
+        pendingRef.current = null;
+        void deleteRequest(`/api/flights/${active.flight.id}`).catch(() => {});
+      }
+    };
+  }, []);
+
+  // Tick the clock every 30 s while there is an upcoming/active flight so active progress bars stay fresh.
+  const hasUpcoming = (data?.upcoming.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hasUpcoming) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(id);
+  }, [hasUpcoming]);
 
   useEffect(() => {
     const targetId = addedNotice?.id ?? focusedFlightId;
@@ -148,37 +221,71 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
     return () => window.cancelAnimationFrame(raf);
   }, [addedNotice, focusedFlightId, data]);
 
-  async function handleDelete(id: string): Promise<void> {
-    setDeletingId(id);
-    setError(null);
-    onClearNotice();
-    try {
-      await deleteRequest(`/api/flights/${id}`);
-      await load();
-    } catch {
-      setError(m.flights.errorDelete);
-    } finally {
-      setDeletingId(null);
-    }
-  }
+  const handleRequestDelete = useCallback(
+    (flight: Flight) => {
+      setError(null);
+      onClearNotice();
+      const prev = pendingRef.current;
+      if (prev) {
+        window.clearTimeout(prev.timerId);
+        pendingRef.current = null;
+        void commitDelete(prev.flight);
+      }
+      const timerId = window.setTimeout(() => {
+        if (pendingRef.current?.flight.id !== flight.id) return;
+        pendingRef.current = null;
+        setPendingDelete(null);
+        void commitDelete(flight);
+      }, UNDO_TIMEOUT_MS);
+      const next: PendingDelete = { flight, timerId };
+      pendingRef.current = next;
+      setPendingDelete(next);
+    },
+    [commitDelete, onClearNotice],
+  );
 
-  const upcomingCount = data?.upcoming.length ?? 0;
-  const pastCount = data?.past.length ?? 0;
-  const totalCount = data ? totalFlights(data) : 0;
+  const handleUndoDelete = useCallback(() => {
+    const active = pendingRef.current;
+    if (!active) return;
+    window.clearTimeout(active.timerId);
+    pendingRef.current = null;
+    setPendingDelete(null);
+  }, []);
+
+  const effectiveData = useMemo<FlightList | null>(() => {
+    if (!data) return null;
+    if (!pendingDelete) return data;
+    const hiddenId = pendingDelete.flight.id;
+    return {
+      upcoming: data.upcoming.filter((f) => f.id !== hiddenId),
+      past: data.past.filter((f) => f.id !== hiddenId),
+    };
+  }, [data, pendingDelete]);
+
+  const upcomingCount = effectiveData?.upcoming.length ?? 0;
+  const pastCount = effectiveData?.past.length ?? 0;
+  const totalCount = effectiveData ? totalFlights(effectiveData) : 0;
   const flapDigits = Math.min(Math.max(String(totalCount).length, 2), 4);
-  const nextFlight = data?.upcoming[0] ?? null;
-  const visibleFlights = data ? (tab === 'upcoming' ? data.upcoming : data.past) : [];
+  const nextFlight = effectiveData?.upcoming[0] ?? null;
+  const visibleFlights = effectiveData ? (tab === 'upcoming' ? effectiveData.upcoming : effectiveData.past) : [];
   const grouped = groupByDate(visibleFlights);
+
+  const tabOptions = [
+    { value: 'upcoming' as const, label: m.flights.tabUpcoming(upcomingCount) },
+    { value: 'past' as const, label: m.flights.tabPast(pastCount) },
+  ];
 
   return (
     <div class="stack">
-      <header class="screen-header">
-        <h1 class="screen-title">{m.flights.title}</h1>
-        <a href={routeHref('flights-new')} class="btn btn--primary btn--compact">
-          <PlusIcon />
-          <span>{m.flights.addAction}</span>
-        </a>
-      </header>
+      <LargeTitleHeader
+        title={m.flights.title}
+        action={
+          <a href={routeHref('flights-new')} class="btn btn--primary btn--compact">
+            <PlusIcon />
+            <span>{m.flights.addAction}</span>
+          </a>
+        }
+      />
 
       <div class="board-strip">
         <SplitFlap value={m.flights.flapTitle} length={m.flights.flapTitle.length} size="md" label={m.flights.title} />
@@ -206,31 +313,18 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
         </div>
       )}
 
-      {loading && !data ? (
+      {loading && !effectiveData ? (
         <div class="sheet" aria-busy="true" role="status" aria-live="polite">
           <div class="skeleton-block skeleton-block--short" />
           <div class="skeleton-block skeleton-block--wide" />
           <div class="skeleton-block skeleton-block--wide" />
           <span class="sr-only">{m.app.loading}</span>
         </div>
-      ) : data ? (
+      ) : effectiveData ? (
         <>
           {tab === 'upcoming' && nextFlight && <NextFlightHero flight={nextFlight} />}
 
-          <fieldset class="segmented segmented--2">
-            <legend class="sr-only">{m.flights.tabsLabel}</legend>
-            <button
-              type="button"
-              class="segmented-option"
-              aria-pressed={tab === 'upcoming'}
-              onClick={() => setTab('upcoming')}
-            >
-              {m.flights.tabUpcoming(upcomingCount)}
-            </button>
-            <button type="button" class="segmented-option" aria-pressed={tab === 'past'} onClick={() => setTab('past')}>
-              {m.flights.tabPast(pastCount)}
-            </button>
-          </fieldset>
+          <SegmentedControl legend={m.flights.tabsLabel} options={tabOptions} value={tab} onChange={setTab} />
 
           {visibleFlights.length === 0 ? (
             <section class="sheet empty-state">
@@ -253,12 +347,7 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
                   <div class="sheet sheet--flush">
                     <ul class="flight-list">
                       {group.items.map((flight) => (
-                        <FlightRow
-                          key={flight.id}
-                          flight={flight}
-                          deleting={deletingId === flight.id}
-                          onDelete={handleDelete}
-                        />
+                        <FlightRow key={flight.id} flight={flight} nowMs={nowMs} onDelete={handleRequestDelete} />
                       ))}
                     </ul>
                   </div>
@@ -268,6 +357,15 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
           )}
         </>
       ) : null}
+
+      {pendingDelete && (
+        <div class="undo-toast" role="status" aria-live="polite">
+          <span class="undo-toast-text">{m.flights.deletedBanner(pendingDelete.flight.flightNumber)}</span>
+          <button type="button" class="btn-inline undo-toast-btn" onClick={handleUndoDelete}>
+            {m.flights.undoDelete}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

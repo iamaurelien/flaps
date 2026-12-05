@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { LocalePreference, Messages } from '../../shared/i18n/index.ts';
 import type { MeResponse } from '../../shared/types.ts';
+import { LargeTitleHeader } from '../components/LargeTitleHeader.tsx';
+import { SegmentedControl } from '../components/SegmentedControl.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import { getActiveLocale, useLocale } from '../locale.ts';
 import { type BrowserPushState, disablePush, enablePush, loadPushState, syncPushLocale } from '../push.ts';
@@ -127,10 +129,17 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
 
   return (
     <div class="stack">
-      <header class="screen-header">
-        <h1 class="screen-title">{m.settings.title}</h1>
-        <SplitFlap value={m.settings.flapCode} length={m.settings.flapCode.length} size="sm" label={m.settings.title} />
-      </header>
+      <LargeTitleHeader
+        title={m.settings.title}
+        action={
+          <SplitFlap
+            value={m.settings.flapCode}
+            length={m.settings.flapCode.length}
+            size="sm"
+            label={m.settings.title}
+          />
+        }
+      />
 
       <section class="stack--tight" aria-label={m.settings.accountSection}>
         <h2 class="section-heading">{m.settings.accountSection}</h2>
@@ -152,45 +161,29 @@ export function SettingsScreen({ me, theme, busy, onThemeChange, onLogout }: Set
 
       <section class="stack--tight" aria-label={m.settings.appearanceSection}>
         <h2 class="section-heading">{m.settings.appearanceSection}</h2>
-        <fieldset class="segmented">
-          <legend class="sr-only">{m.settings.themeGroupLabel}</legend>
-          {themeOptions.map((opt) => (
-            <label key={opt.value} class="segmented-option">
-              <input
-                type="radio"
-                name="theme"
-                value={opt.value}
-                checked={theme === opt.value}
-                class="sr-only"
-                onChange={() => onThemeChange(opt.value)}
-              />
-              <span>{opt.label}</span>
-            </label>
-          ))}
-        </fieldset>
+        <SegmentedControl
+          mode="radio"
+          name="theme"
+          legend={m.settings.themeGroupLabel}
+          options={themeOptions}
+          value={theme}
+          onChange={onThemeChange}
+        />
       </section>
 
       <section class="stack--tight" aria-label={m.settings.languageSection}>
         <h2 class="section-heading">{m.settings.languageSection}</h2>
-        <fieldset class="segmented">
-          <legend class="sr-only">{m.settings.languageGroupLabel}</legend>
-          {languageOptions.map((opt) => (
-            <label key={opt.value} class="segmented-option">
-              <input
-                type="radio"
-                name="locale"
-                value={opt.value}
-                checked={preference === opt.value}
-                class="sr-only"
-                onChange={() => {
-                  setPreference(opt.value);
-                  void syncPushLocale(getActiveLocale());
-                }}
-              />
-              <span>{opt.label}</span>
-            </label>
-          ))}
-        </fieldset>
+        <SegmentedControl
+          mode="radio"
+          name="locale"
+          legend={m.settings.languageGroupLabel}
+          options={languageOptions}
+          value={preference}
+          onChange={(next) => {
+            setPreference(next);
+            void syncPushLocale(getActiveLocale());
+          }}
+        />
       </section>
 
       <NotificationsSection m={m} />

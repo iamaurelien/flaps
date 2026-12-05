@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isCalendarDate, isFlightDate, isIata, isTime, isUuid, parseFlightNumber } from './validate.ts';
+import {
+  isCalendarDate,
+  isFlightDate,
+  isIata,
+  isTime,
+  isUuid,
+  parseFlightNumber,
+  parseOptionalMeta,
+} from './validate.ts';
 
 const NOW = Date.UTC(2026, 0, 1);
 // RFC 4122 test UUID
@@ -55,5 +63,29 @@ describe('dates, times and codes', () => {
     expect(isUuid(UUID)).toBe(true);
     expect(isUuid(`${UUID}-extra`)).toBe(false);
     expect(isUuid('not-a-uuid')).toBe(false);
+  });
+});
+
+describe('parseOptionalMeta', () => {
+  it('treats undefined, null and blank strings as null', () => {
+    expect(parseOptionalMeta(undefined, 'terminal')).toEqual({ ok: true, value: null });
+    expect(parseOptionalMeta(null, 'gate')).toEqual({ ok: true, value: null });
+    expect(parseOptionalMeta('   ', 'aircraft')).toEqual({ ok: true, value: null });
+  });
+
+  it('normalizes valid terminal, gate, registration and aircraft strings', () => {
+    expect(parseOptionalMeta(' 2e ', 'terminal')).toEqual({ ok: true, value: '2E' });
+    expect(parseOptionalMeta('k42', 'gate')).toEqual({ ok: true, value: 'K42' });
+    expect(parseOptionalMeta(' f-htya ', 'registration')).toEqual({ ok: true, value: 'F-HTYA' });
+    expect(parseOptionalMeta('  Airbus   A350-900 ', 'aircraft')).toEqual({ ok: true, value: 'Airbus A350-900' });
+  });
+
+  it('rejects non-strings, invalid characters and overly long values', () => {
+    expect(parseOptionalMeta(123, 'terminal')).toEqual({ ok: false });
+    expect(parseOptionalMeta('A'.repeat(17), 'gate')).toEqual({ ok: false });
+    expect(parseOptionalMeta('F', 'registration')).toEqual({ ok: false });
+    expect(parseOptionalMeta('F HTYA', 'registration')).toEqual({ ok: false });
+    expect(parseOptionalMeta('Airbus <script>', 'aircraft')).toEqual({ ok: false });
+    expect(parseOptionalMeta('A'.repeat(41), 'aircraft')).toEqual({ ok: false });
   });
 });

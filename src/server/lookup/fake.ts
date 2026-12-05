@@ -23,6 +23,8 @@ export class FakeLookup implements FlightLookup {
       airline: { iata: flight.flightNumber.slice(0, 2), name: flight.airline },
       origin: this.#airports.get(flight.origin),
       destination: this.#airports.get(flight.destination),
+      ...(flight.aircraftType ? { aircraftType: flight.aircraftType } : {}),
+      ...(flight.registration ? { registration: flight.registration } : {}),
       source: 'fake',
     };
   }

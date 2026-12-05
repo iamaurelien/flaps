@@ -18,6 +18,7 @@ const MAX_ANIMATED_CELLS = 24;
 export function SplitFlap({ value, length, size = 'md', align = 'left', label, class: className }: SplitFlapProps) {
   const targetLen = length ?? value.length;
   const target = normalizeFlapText(value, targetLen, align);
+  const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [displayed, setDisplayed] = useState<string[]>(() => [...target]);
   const [flipSeq, setFlipSeq] = useState<number[]>(() => new Array<number>(targetLen).fill(0));
   const currentRef = useRef<string[]>([...target]);
@@ -25,11 +26,12 @@ export function SplitFlap({ value, length, size = 'md', align = 'left', label, c
   useEffect(() => {
     const nextChars = [...target];
     const prevChars = currentRef.current;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (reduced) {
       currentRef.current = nextChars;
-      setDisplayed(nextChars);
+      setDisplayed((prev) =>
+        prev.length === nextChars.length && prev.every((c, idx) => c === nextChars[idx]) ? prev : nextChars,
+      );
       return;
     }
 
@@ -82,14 +84,15 @@ export function SplitFlap({ value, length, size = 'md', align = 'left', label, c
     return () => {
       for (const timer of timers) window.clearTimeout(timer);
     };
-  }, [target]);
+  }, [target, reduced]);
 
+  const visible = reduced ? [...target] : displayed;
   const classes = ['sf', `sf--${size}`, className].filter(Boolean).join(' ');
 
   return (
     <span class={classes} role="img" aria-label={label ?? value.trim()} translate={false}>
-      {displayed.map((char, idx) => {
-        const seq = flipSeq[idx] ?? 0;
+      {visible.map((char, idx) => {
+        const seq = reduced ? 0 : (flipSeq[idx] ?? 0);
         const cellClass = seq > 0 ? 'sf-cell sf-cell--flip' : 'sf-cell';
         return (
           <span key={idx} class={cellClass} aria-hidden="true">

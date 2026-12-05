@@ -91,7 +91,12 @@ describe('i18n FR/ES parity', () => {
       expect(es.passport.exportIcsLabel(1)).toBe('Descargar el calendario de 1 vuelo en formato iCal (.ics)');
 
       expect(m.flights.addedBanner('AF1234')).toContain('AF1234');
+      expect(m.flights.deletedBanner('AF1234')).toContain('AF1234');
       expect(m.flights.deleteButton('AF1234')).toContain('AF1234');
+      expect(m.flights.terminalShort('2E')).toBe('T2E');
+      expect(m.flights.terminalShort('T4')).toBe('T4');
+      expect(m.flights.gateShort('K42')).toContain('K42');
+      expect(m.flights.liveProgress('32 %')).toContain('32 %');
       expect(m.flights.dayOffsetLabel(-1).length).toBeGreaterThan(0);
       expect(m.flights.dayOffsetLabel(1).length).toBeGreaterThan(0);
       expect(m.flights.dayOffsetLabel(2).length).toBeGreaterThan(0);
@@ -115,11 +120,13 @@ describe('i18n FR/ES parity', () => {
 
       expect(m.globe.planeLabel('AF1234', true)).toContain('AF1234');
       expect(m.globe.planeLabel('AF1234', false)).toContain('AF1234');
+      expect(m.globe.yearFilterActive(2026)).toContain('2026');
       expect(m.globe.flight.distanceFlown('1 000 km', '2 000 km')).toContain('1 000 km');
       expect(m.globe.flight.distanceTotal('3 000 km')).toContain('3 000 km');
       expect(m.globe.flight.liveUpdated('14:32')).toContain('14:32');
       expect(m.globe.flight.delayValue(20)).toBe('+20 min');
       expect(m.globe.flight.delayValue(-5)).toBe('−5 min');
+      expect(m.globe.flight.scheduledTime('11:00')).toContain('11:00');
       expect(m.globe.weather.observed('14:50')).toBe('METAR 14:50 UTC');
       expect(m.globe.weather.wind(270, 12, 21)).toContain('270°');
       expect(m.globe.weather.wind(null, 5, null)).toContain('5 kt');
@@ -132,6 +139,10 @@ describe('i18n FR/ES parity', () => {
       expect(m.passport.shareTitle(2026)).toContain('2026');
       expect(m.passport.shareText(2026, '35 186 km')).toContain('35 186 km');
       expect(m.passport.shareFileName(2026)).toMatch(/\.png$/);
+      expect(m.passport.earthLaps('0,88', false)).toContain('0,88');
+      expect(m.passport.earthLaps('2,5', true)).toContain('2,5');
+      expect(m.passport.airportVisits(1)).toContain('1');
+      expect(m.passport.airportVisits(4)).toContain('4');
 
       expect(m.push.landingBody('JFK')).toContain('JFK');
       expect(m.push.divertedBody('BOS')).toContain('BOS');

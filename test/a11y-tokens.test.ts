@@ -86,4 +86,18 @@ describe('a11y CSS invariants (contrast, focus, reduced motion, iOS touch/font)'
     expect(COMPONENTS_CSS).toMatch(/\.field-input\s*\{[^}]*font-size:\s*var\(--text-base\)/);
     expect(COMPONENTS_CSS).toMatch(/\.bcbp-input\s*\{[^}]*font-size:\s*var\(--text-base\)/);
   });
+
+  it('gates targeted backdrop-filter strictly to TabBar and BottomSheet with opaque fallbacks (ADR 0011)', () => {
+    expect(COMPONENTS_CSS).toMatch(/@supports\s*\(backdrop-filter:\s*blur\(1px\)\)/);
+    expect(COMPONENTS_CSS).toMatch(/@media\s*\(prefers-reduced-transparency:\s*reduce\)/);
+    // Strip comments and check every declaration block that sets backdrop-filter.
+    const cleanCss = COMPONENTS_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+    const backdropSelectors = [...cleanCss.matchAll(/([^{};@]+)\{[^{}]*backdrop-filter\s*:/g)].map((m) =>
+      (m[1] ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(backdropSelectors.length).toBeGreaterThanOrEqual(2);
+    for (const selector of backdropSelectors) {
+      expect(selector).toBe('.tabbar, .bottom-sheet');
+    }
+  });
 });

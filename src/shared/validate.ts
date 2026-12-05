@@ -35,3 +35,25 @@ export function isIata(value: string): boolean {
 export function isUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
+
+export type FlightMetaKind = 'terminal' | 'gate' | 'aircraft' | 'registration';
+
+const META_RULES: Record<FlightMetaKind, { re: RegExp; uppercase: boolean }> = {
+  terminal: { re: /^[A-Z0-9][A-Z0-9\s-]{0,15}$/, uppercase: true },
+  gate: { re: /^[A-Z0-9][A-Z0-9\s-]{0,15}$/, uppercase: true },
+  registration: { re: /^[A-Z0-9][A-Z0-9-]{1,15}$/, uppercase: true },
+  aircraft: { re: /^[\p{L}\p{N}][\p{L}\p{N}\s./-]{0,39}$/u, uppercase: false },
+};
+
+export type OptionalMetaResult = { ok: true; value: string | null } | { ok: false };
+
+/** Validates an optional flight metadata field (empty/null/undefined => null, invalid type or format => ok: false). */
+export function parseOptionalMeta(raw: unknown, kind: FlightMetaKind): OptionalMetaResult {
+  if (raw === undefined || raw === null) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false };
+  const rule = META_RULES[kind];
+  const normalized = raw.trim().replace(/\s+/g, ' ');
+  if (normalized === '') return { ok: true, value: null };
+  const candidate = rule.uppercase ? normalized.toUpperCase() : normalized;
+  return rule.re.test(candidate) ? { ok: true, value: candidate } : { ok: false };
+}
