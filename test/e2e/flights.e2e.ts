@@ -164,16 +164,18 @@ async function main(): Promise<void> {
         'empty metadata stays clean',
       );
 
+      const seededCounter = page.locator('.board-strip .sf').last();
       await page.locator('#flight-fake-lh400 .flight-row-kbd-delete').focus();
       await page.locator('#flight-fake-lh400 .flight-row-kbd-delete').click();
       await page.waitForSelector('.undo-toast');
       assert.equal(await page.locator('#flight-fake-lh400').count(), 0, 'deleted flight hidden optimistically');
+      assert.equal(await seededCounter.getAttribute('aria-label'), '11 vols au carnet');
+      assert.equal((await seededCounter.textContent())?.replace(/\s/g, ''), '11');
       await page.locator('.undo-toast-btn').click();
       await page.waitForSelector('#flight-fake-lh400');
       assert.equal(await page.locator('.undo-toast').count(), 0, 'undo dismisses toast and restores flight');
 
       // Top counter shows the TOTAL (7 upcoming + 5 past), not just the upcoming count.
-      const seededCounter = page.locator('.board-strip .sf').last();
       assert.equal(await seededCounter.getAttribute('aria-label'), '12 vols au carnet');
       assert.equal((await seededCounter.textContent())?.replace(/\s/g, ''), '12');
 

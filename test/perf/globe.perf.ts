@@ -400,12 +400,14 @@ async function runScenario(
     );
   }
   await page.evaluate(`performance.mark('${COMMON_END_MARK}')`);
-  // J3c: open the flight sheet (preview, then open detent), then pan the map again with the sheet up.
+  // J3c: open the flight sheet (peek -> half -> open), then pan the map again with the sheet up.
   if (expectedArcs > 0 && WITH_SHEET) {
     await page.locator('.globe-plane').click();
-    await page.waitForSelector('.bottom-sheet[data-snap="peek"]');
-    await page.getByRole('button', { name: 'Déployer la feuille' }).click();
-    await page.waitForSelector('.bottom-sheet[data-snap="open"]');
+    await page.waitForSelector('.bottom-sheet[data-snap="peek"] #flight-sheet-title');
+    await page.locator('.bottom-sheet-handle').click();
+    await page.waitForSelector('.bottom-sheet[data-snap="half"] #flight-sheet-title');
+    await page.locator('.bottom-sheet-handle').click();
+    await page.waitForSelector('.bottom-sheet[data-snap="open"] #flight-sheet-title');
     await page.waitForTimeout(500);
     await page.mouse.move(195, 150);
     await page.mouse.down();
