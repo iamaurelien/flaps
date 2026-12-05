@@ -73,6 +73,7 @@ beforeEach(() => {
   mkdirSync(state);
 
   // Fake docker: images are files under $STUB_STATE, every call is appended to calls.log.
+  // Mirrors the containerd image store: tagging an image id fails if no tag still points to it.
   stub(
     'docker',
     `
@@ -81,14 +82,22 @@ f() { echo "$STUB_STATE/img.$(echo "$1" | tr '/:' '__')"; }
 case "$1 $2" in
   "compose version") exit 0 ;;
   "compose config") echo flaps:test ;;
-  "compose build") echo "\${STUB_BUILD_ID:-sha256:new}" > "$(f flaps:test)"; [ "\${STUB_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
+  "compose build") [ "\${STUB_BUILD_FAIL:-0}" = 1 ] && exit 1; echo "\${STUB_BUILD_ID:-sha256:new}" > "$(f flaps:test)"; exit 0 ;;
   "compose up") cp "$(f flaps:test)" "$STUB_STATE/running"; exit 0 ;;
   "compose ps") { [ -n "\${STUB_RUNNING:-}" ] || [ -f "$STUB_STATE/running" ]; } && echo cid; exit 0 ;;
   "image inspect") N="\${@: -1}"; [ -f "$(f "$N")" ] && cat "$(f "$N")" || exit 1 ;;
+  "image rm") rm -f "$(f "$3")"; exit 0 ;;
   "image tag") exit 0 ;;
 esac
 if [ "$1" = tag ]; then
-  if [ -f "$(f "$2")" ]; then cp "$(f "$2")" "$(f "$3")"; else echo "$2" > "$(f "$3")"; fi
+  if [ -f "$(f "$2")" ]; then
+    cp "$(f "$2")" "$(f "$3")"
+  elif grep -Fqx "$2" "$STUB_STATE"/img.* 2>/dev/null; then
+    echo "$2" > "$(f "$3")"
+  else
+    echo "Error response from daemon: No such image: $2" >&2
+    exit 1
+  fi
 fi
 exit 0`,
   );
@@ -249,10 +258,14 @@ describe('deploy.sh', () => {
     const r = run(DEPLOY, [], { STUB_BUILD_ID: 'sha256:new' });
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/deploy OK in \d+s/);
-    expect(calls()).toContain('git pull --ff-only origin main');
-    expect(calls()).toContain('compose up -d');
+    const log = calls();
+    expect(log).toContain('git pull --ff-only origin main');
+    expect(log).toContain('compose up -d');
+    expect(log.indexOf('tag flaps:test flaps:pre-build')).toBeLessThan(log.indexOf('compose build'));
     expect(imgState('flaps_previous')).toBe('sha256:old');
+    expect(imgState('flaps_last-good')).toBe('sha256:new');
     expect(imgState('flaps_test')).toBe('sha256:new');
+    expect(existsSync(join(state, 'img.flaps_pre-build'))).toBe(false);
   });
 
   it('never overwrites :previous with the image of a failed deploy', () => {
@@ -267,12 +280,13 @@ describe('deploy.sh', () => {
     expect(imgState('flaps_previous')).toBe('sha256:v1');
   });
 
-  it('is idempotent: re-running an unchanged build keeps the real rollback image', () => {
+  it('is idempotent: re-running an unchanged build keeps the real rollback image and removes :pre-build', () => {
     seed('sha256:old');
     run(DEPLOY, ['--no-pull'], { STUB_BUILD_ID: 'sha256:new' });
     const r = run(DEPLOY, ['--no-pull'], { STUB_BUILD_ID: 'sha256:new' });
     expect(r.code).toBe(0);
     expect(imgState('flaps_previous')).toBe('sha256:old');
+    expect(existsSync(join(state, 'img.flaps_pre-build'))).toBe(false);
   });
 
   it('backs up an existing database first and aborts if that fails', () => {
@@ -296,10 +310,31 @@ describe('deploy.sh', () => {
     expect(r.out).toContain('rollback');
   });
 
-  it('fails without touching the container when the build fails', () => {
+  it('fails without touching the container and cleans up :pre-build when the build fails', () => {
+    seed('sha256:v1');
+    writeFileSync(join(state, 'img.flaps_previous'), 'sha256:v0\n');
+    writeFileSync(join(state, 'img.flaps_last-good'), 'sha256:v1\n');
     const r = run(DEPLOY, ['--no-pull'], { STUB_BUILD_FAIL: '1' });
     expect(r.code).not.toBe(0);
-    expect(calls()).not.toContain('compose up');
+    const log = calls();
+    expect(log).toContain('tag flaps:last-good flaps:pre-build');
+    expect(log).toContain('image rm flaps:pre-build');
+    expect(log).not.toContain('compose up');
+    expect(existsSync(join(state, 'img.flaps_pre-build'))).toBe(false);
+    expect(imgState('flaps_previous')).toBe('sha256:v0');
+    expect(imgState('flaps_last-good')).toBe('sha256:v1');
+  });
+
+  it('promotes :last-good to :previous via :pre-build even when the tag on disk differs', () => {
+    seed('sha256:stale');
+    writeFileSync(join(state, 'img.flaps_last-good'), 'sha256:v1\n');
+    const r = run(DEPLOY, ['--no-pull'], { STUB_BUILD_ID: 'sha256:v2' });
+    expect(r.code).toBe(0);
+    const log = calls();
+    expect(log.indexOf('tag flaps:last-good flaps:pre-build')).toBeLessThan(log.indexOf('compose build'));
+    expect(imgState('flaps_previous')).toBe('sha256:v1');
+    expect(imgState('flaps_last-good')).toBe('sha256:v2');
+    expect(existsSync(join(state, 'img.flaps_pre-build'))).toBe(false);
   });
 
   it('refuses to pull from a branch other than main', () => {
