@@ -8,8 +8,7 @@ import {
   formatFlightTime,
 } from '../format.ts';
 import { useLocale } from '../locale.ts';
-import { TrashIcon } from './Icons.tsx';
-import { SplitFlap } from './SplitFlap.tsx';
+import { FlightPlaneIcon, TrashIcon } from './Icons.tsx';
 
 export interface FlightRowProps {
   flight: Flight;
@@ -30,31 +29,73 @@ export function FlightRow({ flight, onDelete, deleting = false, onSelect }: Flig
   const offsetLabel = m.flights.dayOffsetLabel(flight.arrivalDayOffset);
   const isCancelled = flight.status === 'cancelled';
   const durationMs = Date.parse(flight.scheduledArrival) - Date.parse(flight.scheduledDeparture);
-  const destIata = flight.divertedTo?.iata ?? flight.destination.iata;
-  const mainBody = (
-    <>
-      <SplitFlap value={destIata} length={3} size="sm" label={destIata} class="flight-row-flap" />
-      <div class="flight-row-ident">
-        <span class="flight-number mono" translate={false}>
-          {flight.flightNumber}
-        </span>
-        <span class="flight-route mono" translate={false}>
-          {flight.origin.iata} → {flight.destination.iata} · {formatDurationMs(durationMs, locale)} ·{' '}
-          {formatDistanceKm(flight.distanceKm, locale)}
-        </span>
-      </div>
-    </>
+
+  const head = (
+    <div class="flight-row-head">
+      <span class="flight-number mono" translate={false}>
+        {flight.flightNumber}
+      </span>
+      {flight.airline.name && <span class="flight-airline">{flight.airline.name}</span>}
+    </div>
   );
+
+  const primary = (
+    <div class="flight-row-primary">
+      <span class="flight-iata-pair mono" translate={false}>
+        <span>{flight.origin.iata}</span>
+        <FlightPlaneIcon />
+        <span class="sr-only">→</span>
+        <span>{flight.destination.iata}</span>
+      </span>
+      <span class={`flight-times mono${isCancelled ? ' flight-times--cancelled' : ''}`} translate={false}>
+        {depTime}
+        <span class="flight-times-sep" aria-hidden="true">
+          –
+        </span>
+        {arrTime}
+        {offsetText && (
+          <sup class="day-offset">
+            <span aria-hidden="true">{offsetText}</span>
+            <span class="sr-only"> ({offsetLabel})</span>
+          </sup>
+        )}
+      </span>
+    </div>
+  );
+
+  const secondary = (
+    <div class="flight-row-sub">
+      <span class="flight-meta mono" translate={false}>
+        {formatDurationMs(durationMs, locale)} · {formatDistanceKm(flight.distanceKm, locale)}
+      </span>
+      <span class={`status-pill status-pill--${status.tone}`}>
+        <span class="status-dot" aria-hidden="true" />
+        <span>{status.label}</span>
+      </span>
+    </div>
+  );
+
+  if (onSelect && !onDelete) {
+    return (
+      <li class="flight-row flight-row--selectable" id={`flight-${flight.id}`} tabIndex={-1}>
+        <button type="button" class="flight-row-main flight-row-main--card" onClick={() => onSelect(flight)}>
+          {head}
+          {primary}
+          {secondary}
+        </button>
+      </li>
+    );
+  }
 
   return (
     <li class="flight-row" id={`flight-${flight.id}`} tabIndex={-1}>
       <div class="flight-row-top">
         {onSelect ? (
           <button type="button" class="flight-row-main" onClick={() => onSelect(flight)}>
-            {mainBody}
+            {head}
           </button>
         ) : (
-          <div class="flight-row-main">{mainBody}</div>
+          <div class="flight-row-main">{head}</div>
         )}
 
         {onDelete && (
@@ -91,21 +132,8 @@ export function FlightRow({ flight, onDelete, deleting = false, onSelect }: Flig
         )}
       </div>
 
-      <div class="flight-row-sub">
-        <span class={`flight-times mono${isCancelled ? ' flight-times--cancelled' : ''}`} translate={false}>
-          {depTime} – {arrTime}
-          {offsetText && (
-            <sup class="day-offset">
-              <span aria-hidden="true">{offsetText}</span>
-              <span class="sr-only"> ({offsetLabel})</span>
-            </sup>
-          )}
-        </span>
-        <span class={`status-pill status-pill--${status.tone}`}>
-          <span class="status-dot" aria-hidden="true" />
-          <span>{status.label}</span>
-        </span>
-      </div>
+      {primary}
+      {secondary}
     </li>
   );
 }

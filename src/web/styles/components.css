@@ -91,12 +91,12 @@
   padding: var(--space-3);
   border-radius: var(--radius-card);
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: var(--hairline) solid var(--border);
 }
 
 .sheet {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: var(--hairline) solid var(--border);
   border-radius: var(--radius-card);
   padding: var(--space-4);
   display: flex;
@@ -146,7 +146,7 @@
   gap: var(--space-3);
   min-height: 38px;
   padding: 6px var(--space-4);
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline) solid var(--border);
 }
 
 .kv-row:first-child {
@@ -175,7 +175,7 @@
   padding: 2px 10px;
   border-radius: var(--radius-pill);
   background: var(--elevated);
-  border: 1px solid var(--border);
+  border: var(--hairline) solid var(--border);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
@@ -190,6 +190,10 @@
   border-radius: var(--radius-pill);
   background: var(--status-ontime);
   flex-shrink: 0;
+}
+
+.status-pill--ontime {
+  color: var(--status-ontime);
 }
 
 .status-pill--ontime .status-dot {
@@ -413,16 +417,16 @@
   width: 75%;
 }
 
-/* Bottom TabBar */
+/* Bottom TabBar (iOS frosted chrome per ADR 0011) */
 .tabbar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 40;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  background: var(--chrome-bg);
+  border-top: var(--hairline) solid var(--border);
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
 }
 
 .tabbar-inner {
@@ -438,32 +442,27 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-height: 52px;
-  padding: 6px 4px;
+  gap: 2px;
+  min-height: 49px;
+  padding: 6px 4px 4px;
   text-decoration: none;
   color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
   font-weight: 500;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
 }
 
-.tabbar-link::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 16px;
-  right: 16px;
-  height: 2px;
-  background: transparent;
+.tabbar-link:active {
+  transform: scale(0.94);
 }
 
 .tabbar-link[aria-current="page"] {
   color: var(--accent);
-}
-
-.tabbar-link[aria-current="page"]::before {
-  background: var(--accent);
+  font-weight: 600;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -501,6 +500,8 @@
   .btn-inline,
   .icon-btn,
   .back-link,
+  .tabbar-link,
+  .flight-row-main--card,
   .segmented-option,
   .field-input,
   .airport-suggestion-btn {
@@ -509,6 +510,8 @@
   .btn:active:not(:disabled),
   .btn-inline:active:not(:disabled),
   .icon-btn:active:not(:disabled),
+  .tabbar-link:active,
+  .flight-row-main--card:active,
   .segmented-option:active {
     transform: none;
   }
@@ -637,8 +640,10 @@
 }
 
 .flight-hero-arrow {
-  font-size: var(--text-base);
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
 }
 
 .flight-hero-dur {
@@ -651,7 +656,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline) solid var(--border);
 }
 
 /* Flight list rows */
@@ -664,9 +669,13 @@
 .flight-row {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-top: 1px solid var(--border);
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border);
+}
+
+.flight-row--selectable {
+  padding: 0;
 }
 
 .flight-row:first-child {
@@ -676,17 +685,18 @@
 .flight-row-top {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
+  min-height: 28px;
   min-width: 0;
 }
 
 .flight-row-main {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex: 1;
   min-width: 0;
-  min-height: 44px;
   text-decoration: none;
   color: inherit;
 }
@@ -695,34 +705,82 @@ button.flight-row-main {
   background: transparent;
   border: 0;
   padding: 0;
+  min-height: 44px;
   text-align: left;
   cursor: pointer;
 }
 
-.flight-row-flap {
-  flex-shrink: 0;
-}
-
-.flight-row-ident {
+button.flight-row-main--card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out);
+}
+
+button.flight-row-main--card:active {
+  transform: scale(0.99);
+  background: var(--elevated);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.flight-row-main--card:hover {
+    background: var(--elevated);
+  }
+}
+
+.flight-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
   min-width: 0;
-  flex: 1;
 }
 
 .flight-number {
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
   font-weight: 700;
-  color: var(--text-primary);
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
-.flight-route {
+.flight-airline {
   font-size: var(--text-xs);
-  color: var(--text-secondary);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.flight-row-primary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.flight-iata-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.375rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.flight-plane-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .flight-row-sub {
@@ -730,12 +788,21 @@ button.flight-row-main {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  padding-top: 2px;
 }
 
 .flight-times {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
+  line-height: 1.2;
+  font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+.flight-times-sep {
+  color: var(--text-muted);
+  font-weight: 400;
+  margin: 0 2px;
 }
 
 .flight-times--cancelled {
@@ -746,13 +813,17 @@ button.flight-row-main {
 .day-offset {
   font-size: 0.7em;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--text-secondary);
   margin-left: 2px;
 }
 
 .flight-meta {
   font-size: var(--text-xs);
+  line-height: var(--lh-xs);
   color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -760,6 +831,10 @@ button.flight-row-main {
   display: flex;
   align-items: center;
   flex-shrink: 0;
+}
+
+.flight-row-actions .icon-btn {
+  margin: -8px -10px -8px 0;
 }
 
 .flight-row-confirm {
@@ -1211,8 +1286,8 @@ button.flight-row-main {
   display: flex;
   flex-direction: column;
   pointer-events: auto;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--chrome-bg);
+  border: var(--hairline) solid var(--border-strong);
   border-bottom: 0;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   transform: translateY(var(--sheet-y));
@@ -1286,7 +1361,7 @@ button.flight-row-main {
   overscroll-behavior: contain;
   contain: layout style;
   padding: var(--space-4);
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline) solid var(--border);
 }
 @media (prefers-reduced-motion: reduce) {
   .bottom-sheet,
@@ -1376,7 +1451,7 @@ button.flight-row-main {
   gap: var(--space-4);
   margin: var(--space-4) 0 0;
   padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline) solid var(--border);
 }
 .flight-sheet-facts dd {
   margin: 0;
@@ -1417,7 +1492,7 @@ button.flight-row-main {
 .flight-sheet-weather {
   margin-top: var(--space-4);
   padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline) solid var(--border);
 }
 .flight-sheet-weather-title {
   margin: 0 0 var(--space-2);
@@ -1463,5 +1538,24 @@ button.flight-row-main {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--border);
+  border-top: var(--hairline) solid var(--border);
+}
+
+/* Targeted frosted chrome strictly for persistent floating surfaces (ADR 0011) */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .tabbar,
+  .bottom-sheet {
+    background: var(--chrome-glass-bg);
+    -webkit-backdrop-filter: blur(var(--chrome-blur)) saturate(180%);
+    backdrop-filter: blur(var(--chrome-blur)) saturate(180%);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tabbar,
+  .bottom-sheet {
+    background: var(--chrome-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }

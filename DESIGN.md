@@ -8,16 +8,16 @@
 5. **Signature** : codes IATA, heures, portes et bandeaux en `B612 Mono` (chiffres tabulaires) avec composant `SplitFlap` mécanique.
 
 ## 2. Palette et contrastes (WCAG AA)
-Accent unique : **Cyan avionique PFD** (`#34C0D2` sombre / `#0B6B79` clair), issu des écrans Airbus PFD (origine de B612 Mono). Tous les couples texte/statut/accent sur `--bg`, `--surface` et `--elevated` dépassent 4.76:1.
+Accent unique : **Cyan avionique PFD assagi** (`#48B0C2` sombre, réservé à l'état actif et aux contrôles interactifs / `#0B6B79` clair), issu des écrans Airbus PFD (origine de B612 Mono). Tous les couples texte/statut/accent sur `--bg`, `--surface` et `--elevated` dépassent 5.0:1 en sombre et 4.76:1 en clair.
 
-| Rôle CSS | Sombre « Cockpit » (`[data-theme="dark"]`) | Clair « Carte d'embarquement » (`[data-theme="light"]`) |
+| Rôle CSS | Sombre « Obsidienne » (`[data-theme="dark"]`) | Clair « Carte d'embarquement » (`[data-theme="light"]`) |
 |---|---|---|
-| `--bg` / `--surface` / `--elevated` | `#0C0F13` / `#141920` / `#1C222B` | `#F4F3EE` / `#FFFFFF` / `#E9E7DF` |
-| `--flap-bg` / `--flap-fg` | `#10141A` / `#EDF1F5` | `#171B21` / `#F2F4F7` |
-| `--text-primary` / `--text-secondary` / `--text-muted` | `#EDF1F5` / `#A3AEBD` / `#8592A3` | `#15171A` / `#4B4A45` / `#615E56` |
-| `--border` / `--border-strong` | `#27303C` / `#3B4758` | `#D5D2C8` / `#9E9A8E` |
-| `--accent` / `--accent-ink` | `#34C0D2` / `#061316` | `#0B6B79` / `#FFFFFF` |
-| `--status-ontime` / `--status-delayed` / `--status-cancelled` | `#34C285` / `#E6A835` / `#F26B63` | `#147249` / `#8A5500` / `#BE2B25` |
+| `--bg` / `--surface` / `--elevated` | `#050507` / `#111216` / `#181A20` | `#F4F3EE` / `#FFFFFF` / `#E9E7DF` |
+| `--flap-bg` / `--flap-fg` | `#0B0C0F` / `#F2F4F7` | `#171B21` / `#F2F4F7` |
+| `--text-primary` / `--text-secondary` / `--text-muted` | `#F2F4F7` / `#A1A6B2` / `#848B99` | `#15171A` / `#4B4A45` / `#615E56` |
+| `--border` / `--border-strong` | `rgb(255 255 255 / 0.08)` / `rgb(255 255 255 / 0.14)` | `#D5D2C8` / `#9E9A8E` |
+| `--accent` / `--accent-ink` | `#48B0C2` / `#050E11` | `#0B6B79` / `#FFFFFF` |
+| `--status-ontime` / `--status-delayed` / `--status-cancelled` | `#32CC6E` / `#F0AD32` / `#F5625B` | `#147249` / `#8A5500` / `#BE2B25` |
 | `--globe-land` / `--globe-ocean` / `--globe-ice` / `--globe-boundary` | `#4E5D6D` / `#172B3A` / `#697A8C` / `#7E90A3` | `#F7F5EF` / `#95ADB9` / `#FFFFFF` / `#878378` |
 | `--globe-arc-upcoming` / `--globe-arc-past` / `--globe-arc-active` / `--globe-arc-selected` | `--accent` / `--text-muted` / `--accent` / `--text-primary` | `--accent` / `--text-muted` / `--accent` / `--text-primary` |
 
@@ -36,7 +36,7 @@ Thème par défaut via `prefers-color-scheme`, surcharge `data-theme` sur `<html
 - **Mobile iOS standalone** : `viewport-fit=cover`, safe areas, `min-height: 100dvh`, cibles ≥ 44 px, inputs ≥ 16 px, `touch-action: manipulation`, navigation hash `#/...`.
 
 ## 5. Interdits
-Dégradés violet/bleu, bleu/vert Tailwind par défaut, ombres colorées, glassmorphism, émojis comme icônes, cartes identiques sans hiérarchie, texte marketing creux, haptique en V1.
+Dégradés violet/bleu, bleu/vert Tailwind par défaut, ombres colorées, glassmorphism décoratif sur le contenu (exception ADR 0011 : `backdrop-filter: blur` autorisé uniquement sur les chromes flottants persistants `TabBar` et `BottomSheet`, avec repli opaque via `@supports` et `prefers-reduced-transparency: reduce`), émojis comme icônes, cartes identiques sans hiérarchie, texte marketing creux, haptique en V1.
 
 ## 6. Passeport (moment « delight » n°2)
 - **Palette fixe `--pp-*`** (`src/web/styles/passport.css`), identique en thème clair et sombre : papier `#0D1620`, encre `#EDF1F5` / `#B4BFCC` / `#93A2B4` (≥ 4,5:1), or `#D9B866`, turquoise `#34C0D2`, violet `#9A8CF0` (guilloche seulement, jamais en aplat ni en dégradé).

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import { type Flight, type FlightList, totalFlights } from '../../shared/flights.ts';
 import { deleteRequest, getJson } from '../api.ts';
 import { FlightRow } from '../components/FlightRow.tsx';
-import { PlusIcon } from '../components/Icons.tsx';
+import { FlightPlaneIcon, PlusIcon } from '../components/Icons.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import {
   flightStatusDisplay,
@@ -79,7 +79,9 @@ function NextFlightHero({ flight }: { flight: Flight }) {
         </div>
 
         <div class="flight-hero-mid mono" aria-hidden="true" translate={false}>
-          <span class="flight-hero-arrow">→</span>
+          <span class="flight-hero-arrow">
+            <FlightPlaneIcon />
+          </span>
           <span class="flight-hero-dur">{formatDurationMs(durationMs, locale)}</span>
         </div>
 
