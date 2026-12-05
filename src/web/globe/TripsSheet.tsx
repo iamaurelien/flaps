@@ -8,8 +8,8 @@ export interface TripsSheetProps {
   flights: FlightList | null;
   snap: SheetSnap;
   onSnapChange: (snap: SheetSnap) => void;
-  onClose: () => void;
   onSelect: (flight: Flight) => void;
+  activeYear?: number | null;
 }
 
 function Group({ heading, items, onSelect }: { heading: string; items: Flight[]; onSelect: (f: Flight) => void }) {
@@ -28,8 +28,11 @@ function Group({ heading, items, onSelect }: { heading: string; items: Flight[];
   );
 }
 
-/** Accessible list of all flights; the map behind stays usable (non-modal sheet). */
-export function TripsSheet({ flights, snap, onSnapChange, onClose, onSelect }: TripsSheetProps) {
+/**
+ * Persistent bottom sheet anchored at the foot of the globe (Apple Maps / Flighty pattern).
+ * Starts in a compact `peek` detent and expands to `half` or `open` on tap, drag, or keyboard.
+ */
+export function TripsSheet({ flights, snap, onSnapChange, onSelect, activeYear = null }: TripsSheetProps) {
   const { m } = useLocale();
   const upcoming = flights?.upcoming ?? [];
   const past = flights?.past ?? [];
@@ -38,9 +41,19 @@ export function TripsSheet({ flights, snap, onSnapChange, onClose, onSelect }: T
       titleId="trips-sheet-title"
       snap={snap}
       onSnapChange={onSnapChange}
-      onClose={onClose}
+      dismissible={false}
+      compactPeek
       title={m.globe.tripsTitle}
-      preview={<p class="flight-sheet-estimate">{m.globe.tripsSummary(upcoming.length, past.length)}</p>}
+      headerExtra={
+        <div class="trips-sheet-meta">
+          {activeYear !== null && (
+            <span class="status-pill status-pill--neutral mono" translate={false}>
+              {activeYear}
+            </span>
+          )}
+          <span class="trips-sheet-count">{m.globe.tripsSummary(upcoming.length, past.length)}</span>
+        </div>
+      }
     >
       {upcoming.length + past.length === 0 ? (
         <p class="body-muted">{m.globe.tripsEmpty}</p>

@@ -348,46 +348,97 @@
   font-size: var(--text-sm);
 }
 
-/* Segmented control (theme picker) */
+/* Segmented control (iOS sliding-thumb pill) */
 .segmented {
+  position: relative;
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-card);
+  grid-template-columns: repeat(var(--seg-count, 3), minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 10px;
   background: var(--elevated);
-  border: 1px solid var(--border);
+  border: var(--hairline) solid var(--border);
+  isolation: isolate;
+}
+
+.segmented--scroll {
+  display: flex;
+  overflow-x: auto;
+  gap: var(--space-1);
+  scrollbar-width: none;
+}
+
+.segmented--scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--seg-count, 3));
+  border-radius: 7px;
+  background: var(--surface);
+  border: var(--hairline) solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  transition: transform var(--dur-ui) var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .segmented-option {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
   padding: 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
+  border: var(--hairline) solid transparent;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  min-width: 0;
   transition:
     transform var(--dur-press) var(--ease-out),
-    background-color var(--dur-ui) var(--ease-out),
     color var(--dur-ui) var(--ease-out);
+}
+
+.segmented--compact .segmented-option {
+  font-size: var(--text-xs);
+  padding: 0 var(--space-2);
+}
+
+.segmented--scroll .segmented-option {
+  flex: 0 0 auto;
+  padding: 0 var(--space-3);
+}
+
+.segmented-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .segmented-option:active {
   transform: scale(0.97);
 }
 
-.segmented-option:has(input:checked) {
-  background: var(--surface);
-  border-color: var(--border-strong);
+.segmented-option[data-selected="true"],
+.segmented-option:has(input:checked),
+.segmented-option[aria-pressed="true"] {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+.segmented--scroll .segmented-option[data-selected="true"] {
+  background: var(--surface);
+  border-color: var(--border-strong);
   box-shadow: var(--shadow-sm);
 }
 
@@ -399,6 +450,109 @@
 @media (hover: hover) and (pointer: fine) {
   .segmented-option:hover {
     color: var(--text-primary);
+  }
+}
+
+/* iOS collapsible large title header */
+.ios-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ios-header-bar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  margin-inline: calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-4);
+  background: var(--bg);
+  border-bottom: var(--hairline) solid transparent;
+  transition: border-color var(--dur-ui) var(--ease-out);
+}
+
+.ios-header.is-collapsed .ios-header-bar {
+  border-bottom-color: var(--border);
+}
+
+.ios-compact-title {
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition:
+    opacity var(--dur-ui) var(--ease-out),
+    transform var(--dur-ui) var(--ease-out);
+}
+
+.ios-header.is-collapsed .ios-compact-title {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ios-header-action {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ios-large-title-sentinel {
+  padding-bottom: var(--space-2);
+  border-bottom: var(--hairline) solid var(--border);
+}
+
+.ios-large-title {
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  transition: opacity var(--dur-ui) var(--ease-out);
+}
+
+.ios-header.is-collapsed .ios-large-title {
+  opacity: 0.2;
+}
+
+/* Screen entrance transitions (GPU-only transform/opacity, never retaining transform after finish) */
+.screen-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  animation: screen-enter var(--dur-ui) var(--ease-out);
+}
+
+.screen-view--bleed {
+  animation: screen-enter-fade var(--dur-ui) var(--ease-out);
+}
+
+@keyframes screen-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes screen-enter-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -503,15 +657,25 @@
   .tabbar-link,
   .flight-row-main--card,
   .segmented-option,
+  .segmented-thumb,
+  .ios-header-bar,
+  .ios-compact-title,
+  .ios-large-title,
+  .globe-fab,
   .field-input,
   .airport-suggestion-btn {
     transition: none;
+  }
+  .screen-view,
+  .screen-view--bleed {
+    animation: none;
   }
   .btn:active:not(:disabled),
   .btn-inline:active:not(:disabled),
   .icon-btn:active:not(:disabled),
   .tabbar-link:active,
   .flight-row-main--card:active,
+  .globe-fab:active:not(:disabled),
   .segmented-option:active {
     transform: none;
   }
@@ -541,18 +705,6 @@
   color: var(--text-primary);
   text-decoration: none;
   transition: background-color var(--dur-ui) var(--ease-out);
-}
-
-.segmented--2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.segmented-option[aria-pressed="true"] {
-  background: var(--surface);
-  border-color: var(--border-strong);
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
 }
 
 .notice-success {
@@ -1437,18 +1589,65 @@ button.flight-row-main--card:active {
   box-shadow: var(--shadow-sm);
 }
 
-/* Globe: trips button and estimated-position plane (J3c) */
-.globe-header-actions {
+/* Globe: 44px round floating controls (recenter, year filter) and estimated-position plane */
+.globe-controls {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   pointer-events: auto;
 }
-.globe-trips-btn {
-  width: auto;
-  padding-inline: var(--space-3);
-  font-size: var(--text-sm);
+.globe-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: var(--hairline) solid var(--border-strong);
+  background: var(--chrome-bg);
+  color: var(--text-primary);
   box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    border-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
+}
+.globe-fab--active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.globe-fab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.globe-fab:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.globe-fab-year {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+}
+.globe-year-popover {
+  max-width: 480px;
+  margin: var(--space-2) auto 0;
+  pointer-events: auto;
+}
+.trips-sheet-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  min-width: 0;
+}
+.trips-sheet-count {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 .globe-plane {
   width: 44px;
@@ -1478,25 +1677,35 @@ button.flight-row-main--card:active {
   pointer-events: none;
 }
 /* The credit stays above the sheet: lifted with a transform (no layout). 20px = credit offset above the tab bar. */
-.globe-stage[data-sheet="peek"] .globe-credit {
+.globe-stage[data-sheet="peek"][data-sheet-kind="trips"] .globe-credit {
+  transform: translateY(calc(-1 * (var(--sheet-trips-peek-h) + 20px)));
+}
+.globe-stage[data-sheet="peek"][data-sheet-kind="flight"] .globe-credit {
   transform: translateY(calc(-1 * (var(--sheet-peek-h) + 20px)));
+}
+.globe-stage[data-sheet="half"] .globe-credit {
+  transform: translateY(calc(-1 * (var(--sheet-half-h) + 20px)));
 }
 .globe-stage[data-sheet="open"] .globe-credit {
   transform: translateY(calc(-1 * (var(--sheet-open-h) + 20px)));
 }
 
-/* Bottom sheet (J3c): two detents, translateY only */
+/* Bottom sheet (3 detents: peek, half, open — translateY only) */
 .bottom-sheet-dock {
+  --sheet-peek: var(--sheet-peek-h);
   position: absolute;
   inset-inline: 0;
   bottom: var(--tabbar-space);
-  z-index: 15;
+  z-index: 25;
   height: var(--sheet-open-h);
   max-width: 480px;
   margin-inline: auto;
   overflow: hidden;
   contain: layout paint style;
   pointer-events: none;
+}
+.bottom-sheet-dock--compact {
+  --sheet-peek: var(--sheet-trips-peek-h);
 }
 .bottom-sheet {
   --sheet-y: 0px;
@@ -1513,8 +1722,11 @@ button.flight-row-main--card:active {
   transition: transform var(--dur-sheet) var(--ease-out);
   will-change: transform;
 }
+.bottom-sheet[data-snap="half"] {
+  --sheet-y: calc(var(--sheet-open-h) - var(--sheet-half-h));
+}
 .bottom-sheet[data-snap="peek"] {
-  --sheet-y: calc(var(--sheet-open-h) - var(--sheet-peek-h));
+  --sheet-y: calc(var(--sheet-open-h) - var(--sheet-peek));
 }
 .bottom-sheet[data-snap="closed"] {
   --sheet-y: var(--sheet-open-h);

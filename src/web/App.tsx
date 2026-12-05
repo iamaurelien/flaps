@@ -190,20 +190,28 @@ export function App() {
             {error}
           </p>
         )}
-        {route === 'flights' && (
-          <FlightsScreen
-            addedNotice={addedNotice}
-            focusedFlightId={focusedFlightId}
-            onClearNotice={() => setAddedNotice(null)}
-          />
-        )}
-        {route === 'flights-new' && <AddFlightScreen prefill={prefill} onFlightAdded={handleFlightAdded} />}
-        {route === 'flights-bcbp' && <BoardingPassScreen onParsed={handleBoardingPassParsed} />}
-        {route === 'globe' && <GlobeScreen />}
-        {route === 'passport' && <PassportRoute me={me} />}
-        {route === 'settings' && (
-          <SettingsScreen me={me} theme={theme} busy={busy} onThemeChange={handleThemeChange} onLogout={handleLogout} />
-        )}
+        <div key={route} class={route === 'globe' ? 'screen-view screen-view--bleed' : 'screen-view'}>
+          {route === 'flights' && (
+            <FlightsScreen
+              addedNotice={addedNotice}
+              focusedFlightId={focusedFlightId}
+              onClearNotice={() => setAddedNotice(null)}
+            />
+          )}
+          {route === 'flights-new' && <AddFlightScreen prefill={prefill} onFlightAdded={handleFlightAdded} />}
+          {route === 'flights-bcbp' && <BoardingPassScreen onParsed={handleBoardingPassParsed} />}
+          {route === 'globe' && <GlobeScreen />}
+          {route === 'passport' && <PassportRoute me={me} />}
+          {route === 'settings' && (
+            <SettingsScreen
+              me={me}
+              theme={theme}
+              busy={busy}
+              onThemeChange={handleThemeChange}
+              onLogout={handleLogout}
+            />
+          )}
+        </div>
       </main>
       <TabBar current={route} />
     </>

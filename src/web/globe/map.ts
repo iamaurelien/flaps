@@ -35,6 +35,7 @@ export interface GlobeController {
   setFlights: (list: FlightList, options?: { refit?: boolean }) => void;
   selectFlight: (flightId: string | null) => void;
   flyToFlight: (flightIdOrNumber: string, durationMs?: number) => boolean;
+  recenter: () => void;
   destroy: () => void;
 }
 
@@ -68,6 +69,7 @@ export function mountGlobe(
   let contextLost = false;
   let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingFlights: FlightList | null = null;
+  let lastList: FlightList | null = null;
   /** Sticky until a fit is applied: a refresh without refit must not cancel the one still due. */
   let refitDue = false;
   let flightById = new Map<string, Flight>();
@@ -316,15 +318,23 @@ export function mountGlobe(
   };
   (container as unknown as Record<string, unknown>).__flapsGlobe = handle;
 
+  const recenter = (): void => {
+    if (destroyed || !loaded) return;
+    const plan = planFitFlights(map, lastList ?? { upcoming: [], past: [] });
+    applyFitPlan(map, plan);
+  };
+
   return {
     setFlights: (list, options) => {
       if (destroyed) return;
+      lastList = list;
       refitDue ||= options?.refit ?? true;
       if (loaded) void applyFlights(list);
       else pendingFlights = list;
     },
     selectFlight,
     flyToFlight,
+    recenter,
     destroy: () => {
       if (destroyed) return;
       destroyed = true;

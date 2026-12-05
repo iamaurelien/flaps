@@ -43,9 +43,11 @@
   /* Space reserved above the content for the fixed TabBar */
   --tabbar-space: calc(84px + env(safe-area-inset-bottom));
 
-  /* Bottom sheet geometry (preview and open detents) */
+  /* Bottom sheet geometry (peek, half, and open detents) */
   --sheet-peek-h: 136px;
-  --sheet-open-h: 62dvh;
+  --sheet-trips-peek-h: 94px;
+  --sheet-half-h: 46dvh;
+  --sheet-open-h: 74dvh;
 
   /* Default dark "Obsidian" theme */
   color-scheme: dark;

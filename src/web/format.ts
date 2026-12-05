@@ -19,6 +19,11 @@ const numberFmts: Record<Locale, Intl.NumberFormat> = {
   es: new Intl.NumberFormat(BCP47_BY_LOCALE.es),
 };
 
+const earthLapFmts: Record<Locale, Intl.NumberFormat> = {
+  fr: new Intl.NumberFormat(BCP47_BY_LOCALE.fr, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  es: new Intl.NumberFormat(BCP47_BY_LOCALE.es, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+};
+
 const clockFmts: Record<Locale, Intl.DateTimeFormat> = {
   fr: new Intl.DateTimeFormat(BCP47_BY_LOCALE.fr, { hour: '2-digit', minute: '2-digit' }),
   es: new Intl.DateTimeFormat(BCP47_BY_LOCALE.es, { hour: '2-digit', minute: '2-digit' }),
@@ -50,6 +55,13 @@ export function formatDurationMs(ms: number, locale: Locale = getActiveLocale())
 
 export function formatDistanceKm(km: number, locale: Locale = getActiveLocale()): string {
   return `${numberFmts[locale].format(Math.round(km))} km`;
+}
+
+export function formatEarthLaps(laps: number, locale: Locale = getActiveLocale()): string {
+  const safe = Number.isFinite(laps) && laps > 0 ? laps : 0;
+  const formatted = earthLapFmts[locale].format(safe);
+  const plural = locale === 'fr' ? safe >= 2 : Math.abs(safe - 1) > 0.005;
+  return getMessages(locale).passport.earthLaps(formatted, plural);
 }
 
 export function formatUtcOffset(ms: number, tz: string): string {

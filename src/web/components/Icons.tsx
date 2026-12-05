@@ -207,3 +207,12 @@ export function ChevronRightIcon() {
     </svg>
   );
 }
+
+export function RecenterIcon() {
+  return (
+    <svg aria-hidden="true" {...ICON_PROPS} width={18} height={18}>
+      <circle cx="12" cy="12" r="5" />
+      <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+    </svg>
+  );
+}

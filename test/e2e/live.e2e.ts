@@ -78,6 +78,8 @@ async function main(): Promise<void> {
       );
 
       await page.locator('.bottom-sheet-handle').click();
+      await page.waitForSelector('.bottom-sheet[data-snap="half"]');
+      await page.locator('.bottom-sheet-handle').click();
       await page.waitForSelector('.bottom-sheet[data-snap="open"]');
       assert.equal(await page.locator('.flight-timeline-step').count(), 5, 'five-step flight timeline rendered');
       const sheet = (await page.locator('.bottom-sheet').textContent()) ?? '';

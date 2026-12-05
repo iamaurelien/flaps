@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { filterFlightListByYear, listFlightYears } from '../../shared/flightRecords.ts';
 import type { Flight, FlightList } from '../../shared/flights.ts';
 import type { SheetSnap } from '../../shared/sheetSnap.ts';
 import { needsLiveRefresh } from '../../shared/tracking.ts';
 import { getJson } from '../api.ts';
-import { SplitFlap } from '../components/SplitFlap.tsx';
+import { CalendarIcon, RecenterIcon } from '../components/Icons.tsx';
+import { SegmentedControl } from '../components/SegmentedControl.tsx';
 import { FlightSheet } from '../globe/FlightSheet.tsx';
 import type { GlobeController } from '../globe/map.ts';
 import { hasWebGLSupport } from '../globe/support.ts';
@@ -14,13 +16,13 @@ import { useLocale } from '../locale.ts';
 const REFRESH_MS = 60_000;
 
 type GlobeStatus = 'loading' | 'ready' | 'no-webgl' | 'error';
-type SheetView = { kind: 'flight'; id: string } | { kind: 'trips' } | null;
 
 export function GlobeScreen() {
   const { m } = useLocale();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<GlobeController | null>(null);
-  const flightsRef = useRef<FlightList | null>(null);
+  const filteredFlightsRef = useRef<FlightList | null>(null);
+  const yearFilterRef = useRef<number | null>(null);
   const [webgl] = useState<boolean>(() => {
     const ok = hasWebGLSupport();
     if (!ok) console.warn('[flaps:globe] WebGL unavailable; rendering fallback');
@@ -31,16 +33,29 @@ export function GlobeScreen() {
   const [contextLost, setContextLost] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [flights, setFlights] = useState<FlightList | null>(null);
-  const [sheet, setSheet] = useState<SheetView>(null);
-  const [snap, setSnap] = useState<SheetSnap>('peek');
+  const [yearFilter, setYearFilter] = useState<number | null>(null);
+  const [yearPickerOpen, setYearPickerOpen] = useState(false);
+  const [selectedFlightId, setSelectedFlightId] = useState<string | null>(null);
+  const [flightSnap, setFlightSnap] = useState<SheetSnap>('peek');
+  const [tripsSnap, setTripsSnap] = useState<SheetSnap>('peek');
+
+  yearFilterRef.current = yearFilter;
+
+  const availableYears = useMemo(() => listFlightYears(flights), [flights]);
+  const filteredFlights = useMemo(
+    () => (flights ? filterFlightListByYear(flights, yearFilter) : null),
+    [flights, yearFilter],
+  );
+  filteredFlightsRef.current = filteredFlights;
 
   const loadFlights = (signal: AbortSignal, refit: boolean) =>
     getJson<FlightList>('/api/flights', signal)
       .then((data) => {
         if (signal.aborted) return;
-        flightsRef.current = data;
         setFlights(data);
-        controllerRef.current?.setFlights(data, { refit });
+        const visible = filterFlightListByYear(data, yearFilterRef.current);
+        filteredFlightsRef.current = visible;
+        controllerRef.current?.setFlights(visible, { refit });
       })
       .catch(() => {});
 
@@ -81,15 +96,15 @@ export function GlobeScreen() {
           onSelectFlight: (flight) => {
             if (cancelled) return;
             if (flight) {
-              setSheet({ kind: 'flight', id: flight.id });
-              setSnap('peek');
+              setSelectedFlightId(flight.id);
+              setFlightSnap('peek');
             } else {
-              setSheet((prev) => (prev?.kind === 'flight' ? null : prev));
+              setSelectedFlightId(null);
             }
           },
         });
         controllerRef.current = ctrl;
-        if (flightsRef.current) ctrl.setFlights(flightsRef.current);
+        if (filteredFlightsRef.current) ctrl.setFlights(filteredFlightsRef.current);
       })
       .catch(() => !cancelled && setStatus('error'));
 
@@ -100,28 +115,57 @@ export function GlobeScreen() {
     };
   }, [webgl, attempt]);
 
-  const allFlights: Flight[] = flights ? [...flights.upcoming, ...flights.past] : [];
-  const sheetFlight = sheet?.kind === 'flight' ? (allFlights.find((f) => f.id === sheet.id) ?? null) : null;
+  const allVisibleFlights: Flight[] = filteredFlights ? [...filteredFlights.upcoming, ...filteredFlights.past] : [];
+  const sheetFlight = selectedFlightId ? (allVisibleFlights.find((f) => f.id === selectedFlightId) ?? null) : null;
 
-  const closeSheet = () => {
+  const closeFlightSheet = () => {
     controllerRef.current?.selectFlight(null);
-    setSheet(null);
+    setSelectedFlightId(null);
   };
-  const openTrips = () => {
-    controllerRef.current?.selectFlight(null);
-    setSheet({ kind: 'trips' });
-    setSnap('open');
-  };
+
   const pickFlight = (flight: Flight) => {
     // The map highlights and flies to the flight; a cancelled flight has no arc but still gets its sheet.
+    setYearPickerOpen(false);
+    setTripsSnap('peek');
     controllerRef.current?.selectFlight(flight.id);
     controllerRef.current?.flyToFlight(flight.id);
-    setSheet({ kind: 'flight', id: flight.id });
-    setSnap('peek');
+    setSelectedFlightId(flight.id);
+    setFlightSnap('peek');
   };
 
-  const arcCount = flights ? [...flights.upcoming, ...flights.past].filter((f) => f.status !== 'cancelled').length : 0;
-  const activeCount = flights ? flights.upcoming.filter((f) => f.status === 'active').length : 0;
+  const handleYearChange = (val: string) => {
+    const nextYear = val === 'all' ? null : Number(val);
+    setYearFilter(nextYear);
+    setYearPickerOpen(false);
+    if (flights) {
+      const nextList = filterFlightListByYear(flights, nextYear);
+      filteredFlightsRef.current = nextList;
+      controllerRef.current?.setFlights(nextList, { refit: true });
+      if (selectedFlightId && ![...nextList.upcoming, ...nextList.past].some((f) => f.id === selectedFlightId)) {
+        controllerRef.current?.selectFlight(null);
+        setSelectedFlightId(null);
+      }
+    }
+  };
+
+  const handleRecenter = () => {
+    controllerRef.current?.selectFlight(null);
+    setSelectedFlightId(null);
+    controllerRef.current?.recenter();
+  };
+
+  const arcCount = allVisibleFlights.filter((f) => f.status !== 'cancelled').length;
+  const activeCount = filteredFlights ? filteredFlights.upcoming.filter((f) => f.status === 'active').length : 0;
+  const activeSheetKind = sheetFlight ? 'flight' : 'trips';
+  const activeSheetSnap = sheetFlight ? flightSnap : tripsSnap;
+
+  const yearOptions = useMemo(
+    () => [
+      { value: 'all', label: m.globe.yearFilterAll },
+      ...availableYears.map((y) => ({ value: String(y), label: String(y) })),
+    ],
+    [availableYears, m.globe.yearFilterAll],
+  );
 
   return (
     <section
@@ -130,7 +174,8 @@ export function GlobeScreen() {
       data-webgl={webgl ? '1' : '0'}
       data-globe-status={status}
       data-globe-arcs={arcCount}
-      data-sheet={sheet ? snap : 'none'}
+      data-sheet={activeSheetSnap}
+      data-sheet-kind={activeSheetKind}
       data-focus-fallback=""
       tabIndex={-1}
     >
@@ -141,19 +186,51 @@ export function GlobeScreen() {
       <header class="globe-header">
         <div class="globe-header-bar">
           <h1 class="globe-title">{m.globe.title}</h1>
-          <div class="globe-header-actions">
-            <button
-              type="button"
-              class="btn btn--secondary globe-trips-btn"
-              aria-haspopup="dialog"
-              aria-expanded={sheet?.kind === 'trips'}
-              onClick={openTrips}
-            >
-              {m.globe.tripsButton}
-            </button>
-            <SplitFlap value={m.globe.flapCode} length={m.globe.flapCode.length} size="sm" label={m.globe.title} />
+          <div class="globe-controls">
+            {availableYears.length > 0 && (
+              <button
+                type="button"
+                class={yearFilter !== null ? 'globe-fab globe-fab--active' : 'globe-fab'}
+                aria-label={yearFilter !== null ? m.globe.yearFilterActive(yearFilter) : m.globe.yearFilterButton}
+                aria-expanded={yearPickerOpen}
+                aria-controls="globe-year-popover"
+                onClick={() => setYearPickerOpen((prev) => !prev)}
+                title={yearFilter !== null ? m.globe.yearFilterActive(yearFilter) : m.globe.yearFilterButton}
+              >
+                {yearFilter !== null ? (
+                  <span class="globe-fab-year mono" translate={false}>
+                    {String(yearFilter).slice(-2)}
+                  </span>
+                ) : (
+                  <CalendarIcon />
+                )}
+              </button>
+            )}
+            {webgl && (
+              <button
+                type="button"
+                class="globe-fab"
+                aria-label={m.globe.recenter}
+                title={m.globe.recenter}
+                disabled={status !== 'ready'}
+                onClick={handleRecenter}
+              >
+                <RecenterIcon />
+              </button>
+            )}
           </div>
         </div>
+        {yearPickerOpen && availableYears.length > 0 && (
+          <div id="globe-year-popover" class="globe-year-popover">
+            <SegmentedControl
+              legend={m.globe.yearFilterLabel}
+              options={yearOptions}
+              value={yearFilter === null ? 'all' : String(yearFilter)}
+              onChange={handleYearChange}
+              compact
+            />
+          </div>
+        )}
       </header>
       {webgl && offline && (
         <div class="globe-banner" role="status" aria-live="polite">
@@ -195,11 +272,16 @@ export function GlobeScreen() {
           </div>
         </div>
       )}
-      {sheet?.kind === 'flight' && sheetFlight && (
-        <FlightSheet flight={sheetFlight} snap={snap} onSnapChange={setSnap} onClose={closeSheet} />
-      )}
-      {sheet?.kind === 'trips' && (
-        <TripsSheet flights={flights} snap={snap} onSnapChange={setSnap} onClose={closeSheet} onSelect={pickFlight} />
+      {sheetFlight ? (
+        <FlightSheet flight={sheetFlight} snap={flightSnap} onSnapChange={setFlightSnap} onClose={closeFlightSheet} />
+      ) : (
+        <TripsSheet
+          flights={filteredFlights}
+          snap={tripsSnap}
+          onSnapChange={setTripsSnap}
+          onSelect={pickFlight}
+          activeYear={yearFilter}
+        />
       )}
       {webgl && (
         <aside class="globe-credit" aria-label={m.globe.creditAriaLabel}>

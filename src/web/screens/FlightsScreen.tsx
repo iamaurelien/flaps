@@ -3,6 +3,8 @@ import { type Flight, type FlightList, totalFlights } from '../../shared/flights
 import { deleteRequest, getJson } from '../api.ts';
 import { FlightRow } from '../components/FlightRow.tsx';
 import { FlightPlaneIcon, PlusIcon } from '../components/Icons.tsx';
+import { LargeTitleHeader } from '../components/LargeTitleHeader.tsx';
+import { SegmentedControl } from '../components/SegmentedControl.tsx';
 import { SplitFlap } from '../components/SplitFlap.tsx';
 import {
   flightStatusDisplay,
@@ -268,15 +270,22 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
   const visibleFlights = effectiveData ? (tab === 'upcoming' ? effectiveData.upcoming : effectiveData.past) : [];
   const grouped = groupByDate(visibleFlights);
 
+  const tabOptions = [
+    { value: 'upcoming' as const, label: m.flights.tabUpcoming(upcomingCount) },
+    { value: 'past' as const, label: m.flights.tabPast(pastCount) },
+  ];
+
   return (
     <div class="stack">
-      <header class="screen-header">
-        <h1 class="screen-title">{m.flights.title}</h1>
-        <a href={routeHref('flights-new')} class="btn btn--primary btn--compact">
-          <PlusIcon />
-          <span>{m.flights.addAction}</span>
-        </a>
-      </header>
+      <LargeTitleHeader
+        title={m.flights.title}
+        action={
+          <a href={routeHref('flights-new')} class="btn btn--primary btn--compact">
+            <PlusIcon />
+            <span>{m.flights.addAction}</span>
+          </a>
+        }
+      />
 
       <div class="board-strip">
         <SplitFlap value={m.flights.flapTitle} length={m.flights.flapTitle.length} size="md" label={m.flights.title} />
@@ -315,20 +324,7 @@ export function FlightsScreen({ addedNotice, focusedFlightId = null, onClearNoti
         <>
           {tab === 'upcoming' && nextFlight && <NextFlightHero flight={nextFlight} />}
 
-          <fieldset class="segmented segmented--2">
-            <legend class="sr-only">{m.flights.tabsLabel}</legend>
-            <button
-              type="button"
-              class="segmented-option"
-              aria-pressed={tab === 'upcoming'}
-              onClick={() => setTab('upcoming')}
-            >
-              {m.flights.tabUpcoming(upcomingCount)}
-            </button>
-            <button type="button" class="segmented-option" aria-pressed={tab === 'past'} onClick={() => setTab('past')}>
-              {m.flights.tabPast(pastCount)}
-            </button>
-          </fieldset>
+          <SegmentedControl legend={m.flights.tabsLabel} options={tabOptions} value={tab} onChange={setTab} />
 
           {visibleFlights.length === 0 ? (
             <section class="sheet empty-state">

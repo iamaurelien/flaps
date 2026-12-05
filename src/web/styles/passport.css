@@ -3,31 +3,6 @@
    Animation : transform et opacity seulement ; aucun style inline (CSP). */
 
 .pp-screen {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-/* Passeport ouvert : la page occupe la hauteur laissée par la barre d'onglets (le conteneur `main` fait au moins
-   100dvh) ; seule la carte annuelle absorbe l'écart. `flex: 1 1 0` + `min-height: auto` : la page prend l'espace
-   restant sans jamais descendre sous la hauteur minimale de son contenu (la carte à 140 px) ; en dessous, c'est
-   la page qui défile. Aucune hauteur en dur. */
-.pp-screen.is-open {
-  flex: 1 1 0;
-}
-.pp.is-open,
-.pp-book.is-open {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-}
-.pp-book.is-open .pp-page {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-}
-
-.pp {
   --pp-paper: #0d1620;
   --pp-paper-2: #111d29;
   --pp-leather: #0f1e2a;
@@ -47,6 +22,32 @@
   --pp-line: rgb(217 184 102 / 0.28);
   --pp-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --pp-dur: 640ms;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Passeport ouvert : la page occupe la hauteur laissée par la barre d'onglets (le conteneur `main` fait au moins
+   100dvh) ; seule la carte annuelle absorbe l'écart. `flex: 1 1 0` + `min-height: auto` : la page prend l'espace
+   restant sans jamais descendre sous la hauteur minimale de son contenu (la carte à 140 px) ; en dessous, c'est
+   la page qui défile. Aucune hauteur en dur. */
+.pp-screen.is-open {
+  flex: 1 1 0;
+  gap: var(--space-2);
+}
+.pp.is-open,
+.pp-book.is-open {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+}
+.pp-book.is-open .pp-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+}
+
+.pp {
   color: var(--pp-ink);
 }
 
@@ -867,4 +868,218 @@
     white-space: normal;
     row-gap: 0;
   }
+}
+
+/* ── Bento Stats & Records (Lot 3) ───────────────────────────────────────── */
+.bento-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.bento-year {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: var(--hairline) solid var(--border);
+}
+
+.bento-year-btn {
+  color: var(--text-primary);
+}
+
+.bento-year-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.bento-year-value {
+  min-width: 56px;
+  text-align: center;
+  font-size: var(--text-base);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+}
+
+.bento-share-btn {
+  width: auto;
+  flex: none;
+}
+
+.bento-grid,
+.bento-records {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.bento-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: var(--hairline) solid var(--border);
+  min-width: 0;
+}
+
+.bento-card--wide {
+  grid-column: 1 / -1;
+}
+
+.bento-card--hero {
+  background: var(--elevated);
+  border-color: var(--border-strong);
+  padding: var(--space-4);
+}
+
+.bento-label {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.bento-hero-value {
+  margin: 0;
+  font-size: clamp(1.625rem, 8vw, 2.25rem);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.bento-hero-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.bento-value {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.bento-flags-dd {
+  margin: 2px 0 0;
+}
+
+.bento-flags {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bento-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: var(--hairline) solid var(--border);
+  font-size: 16px;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.bento-flag--code {
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.bento-airlines-row {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.bento-airline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bento-airline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--elevated);
+  border: var(--hairline) solid var(--border);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.bento-airline-chip-count {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.bento-record {
+  gap: 4px;
+}
+
+.bento-record-route {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bento-record-metric {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.bento-record-meta {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bento-record-airline {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
